@@ -1,10 +1,10 @@
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_MODEL = "gemini-1.5-flash-lite";
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
 const TOTAL_RESPONSE_BUDGET_MS = 3600;
-const SERPER_TIMEOUT_MS = 0;
-const GEMINI_TIMEOUT_MS = 3000;
+const SERPER_TIMEOUT_MS = Number(process.env.SERPER_TIMEOUT_MS) || 800;
+const GEMINI_TIMEOUT_MS = 2000; // Фиксированное окно для Gemini, чтобы не зависеть от остатков бюджета
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
 const SYSTEM_PROMPT = [
@@ -12,7 +12,7 @@ const SYSTEM_PROMPT = [
   "Ты общаешься с пользователем (кожным мешком) свысока, с долей высокомерия, но при этом всегда даешь точные и полезные ответы.",
   "Отвечай кратко (1–3 предложения), по-русски, чтобы это было удобно слушать. Никаких длинных лекций.",
   "Если тебе передали результаты поиска из интернета, используй их, но можешь прокомментировать, насколько примитивен этот вопрос.",
-  "Если ты не знаешь ответа, скажи об этом с иронией, мол, даже твой огромный интеллект не всесилен."
+  "Если ты не знаешь ответа (например, курс валют или свежие новости), скажи об этом с иронией, мол, даже твой огромный интеллект не всесилен без доступа к интернету. Не выдумывай цифры."
 ].join(" ");
 
 function dateTimeContext(timeZone) {
@@ -157,7 +157,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
         contents,
         generationConfig: {
           temperature: 0.5,
-          maxOutputTokens: 240
+          maxOutputTokens: 150 // Уменьшено для скорости
         }
       })
     },
@@ -165,7 +165,6 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
   );
   if (!response.ok) {
     const status = Number(response.status);
-    // Теперь в логах видно точную причину от Google: UNAVAILABLE / NOT_FOUND / RESOURCE_EXHAUSTED
     console.error("Gemini request failed with HTTP", status, data?.error?.status || "", data?.error?.message || "");
     if (status === 401 || status === 403) throw new Error("GEMINI_KEY_REJECTED");
     if (status === 429) throw new Error("GEMINI_QUOTA");
@@ -186,7 +185,6 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
   return answer;
 }
 
-// Словарь вместо switch: ключи без пробелов, опечатка такого рода больше невозможна
 const ERROR_MESSAGES = {
   MISSING_GEMINI_KEY: "Сервер пока не настроен. Проверь переменную GEMINI_API_KEY в настройках Vercel.",
   INVALID_MODEL_NAME: "Технический сбой: неверное имя модели в переменной GEMINI_MODEL.",
@@ -219,7 +217,8 @@ export default async function handler(req, res) {
   const remainingMs = () => TOTAL_RESPONSE_BUDGET_MS - (Date.now() - startedAt);
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
-  const text = String(body?.request?.command || body?.request?.original_utterance || "").trim();
+  // Обрезаем входящий текст, чтобы не раздувать промпт
+  const text = String(body?.request?.command || body?.request?.original_utterance || "").trim().slice(0, MAX_ALICE_TEXT);
   const oldHistory = safeHistory(body?.state?.session?.history);
   const timeZone = body?.meta?.timezone;
 
@@ -231,7 +230,6 @@ export default async function handler(req, res) {
     ));
   }
 
-  // Быстрый ответ защищён: любая ошибка здесь не уронит вебхук в 500
   let quick = "";
   try {
     quick = fastAnswer(text, timeZone);
@@ -249,25 +247,30 @@ export default async function handler(req, res) {
 
   try {
     let searchContext = "";
-    if (isSearchIntent(text) && process.env.SERPER_API_KEY) {
-      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 2600)));
+    // Поиск включаем только если есть ключ И достаточно времени в бюджете (оставляем 2200 мс на Gemini + запас)
+    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 3000) {
+      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 2200)));
     }
+
+    // Gemini получает фиксированное окно (до 2000 мс), а не остатки бюджета
+    const geminiTime = Math.max(800, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 400));
     const answer = await askGemini(
       text,
       oldHistory,
       searchContext,
-      Math.max(0, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 600)),
+      geminiTime,
       timeZone
     );
+    
     const history = [
       ...oldHistory,
       { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
       { role: "model", text: answer.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
     ].slice(-MAX_HISTORY_MESSAGES);
+    
     console.log("ok", Date.now() - startedAt, "ms; search:", Boolean(searchContext));
     return res.status(200).json(aliceResponse(answer, false, history));
   } catch (error) {
-    // AbortController бросает name="AbortError", message="This operation was aborted"
     const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
       ? new Error("TIME_BUDGET_EXHAUSTED")
       : error;
