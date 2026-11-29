@@ -3,8 +3,8 @@ const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
 const TOTAL_RESPONSE_BUDGET_MS = 4200;
-const SERPER_TIMEOUT_MS = Number(process.env.SERPER_TIMEOUT_MS) || 800;
-const GEMINI_TIMEOUT_MS = 2000; // Фиксированное окно для Gemini, чтобы не зависеть от остатков бюджета
+const SERPER_TIMEOUT_MS = 800;
+const GEMINI_TIMEOUT_MS = 3000; // Фиксированное окно для Gemini, чтобы не зависеть от остатков бюджета
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
 const SYSTEM_PROMPT = [
