@@ -104,7 +104,7 @@ async function searchWeb(query, timeoutMs) {
   if (!key || timeoutMs < 150) return "";
   try {
     const { response, data } = await fetchJson(
-      "https://serper.dev",
+      "https://google.serper.dev/search",
       {
         method: "POST",
         headers: {
@@ -150,7 +150,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
     : text;
   contents.push({ role: "user", parts: [{ text: prompt }] });
   const { response, data } = await fetchJson(
-    `https://googleapis.com{model}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -228,3 +228,62 @@ export default async function handler(req, res) {
   const timeZone = body?.meta?.timezone;
 
   if (text === "ping") {
+    return res.status(200).json(aliceResponse("pong", true, []));
+  }
+
+  if (!text) {
+    return res.status(200).json(aliceResponse(
+      "А, это снова ты. Привет, кожаный мешок. Чего изволишь?",
+      false,
+      oldHistory
+    ));
+  }
+
+  let quick = null;
+  try {
+    quick = fastAnswer(text, timeZone);
+  } catch (error) {
+    console.warn("fastAnswer failed:", error?.message || "unknown");
+  }
+  if (quick) {
+    const history = quick.endSession ? [] : [
+      ...oldHistory,
+      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
+      { role: "model", text: quick.text.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
+    ].slice(-MAX_HISTORY_MESSAGES);
+    return res.status(200).json(aliceResponse(quick.text, quick.endSession, history));
+  }
+
+  try {
+    let searchContext = "";
+    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 2400) {
+      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 1700)));
+    }
+
+    const geminiTime = Math.max(800, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 350));
+    const answer = await askGemini(
+      text,
+      oldHistory,
+      searchContext,
+      geminiTime,
+      timeZone
+    );
+
+    const history = [
+      ...oldHistory,
+      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
+      { role: "model", text: answer.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
+    ].slice(-MAX_HISTORY_MESSAGES);
+
+    console.log("ok", Date.now() - startedAt, "ms; search:", Boolean(searchContext));
+    return res.status(200).json(aliceResponse(answer, false, history));
+  } catch (error) {
+    const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
+      ? new Error("TIME_BUDGET_EXHAUSTED")
+      : error;
+    console.warn("Alice webhook returned a fallback response:", safeError?.message || "unknown error");
+    return res.status(200).json(aliceResponse(errorForUser(safeError), false, oldHistory));
+  }
+}
+
+export { aliceResponse, fitAliceText, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser };
