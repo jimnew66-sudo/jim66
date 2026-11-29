@@ -2,9 +2,9 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
-const TOTAL_RESPONSE_BUDGET_MS = 4800;
+const TOTAL_RESPONSE_BUDGET_MS = 4900;
 const SERPER_TIMEOUT_MS = 850;
-const GEMINI_TIMEOUT_MS = 3800;
+const GEMINI_TIMEOUT_MS = 4500;
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
 const SYSTEM_PROMPT = [
@@ -162,7 +162,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
         contents,
         generationConfig: {
           temperature: 0.6,
-          maxOutputTokens: 300
+          maxOutputTokens: 180
         
         }
       })
