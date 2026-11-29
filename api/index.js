@@ -2,21 +2,21 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
-const TOTAL_RESPONSE_BUDGET_MS = 4200;
-const SERPER_TIMEOUT_MS = 800;
-const GEMINI_TIMEOUT_MS = 3000; // Фиксированное окно для Gemini, чтобы не зависеть от остатков бюджета
+const TOTAL_RESPONSE_BUDGET_MS = 4300;
+const SERPER_TIMEOUT_MS = 850;
+const GEMINI_TIMEOUT_MS = 3000;
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
 const SYSTEM_PROMPT = [
   "Ты — саркастичный, гениальный ИИ по имени Джон Умник.",
   "Ты общаешься с пользователем (кожным мешком) свысока, с долей высокомерия, но при этом всегда даешь точные и полезные ответы.",
   "Отвечай кратко (1–3 предложения), по-русски, чтобы это было удобно слушать. Никаких длинных лекций.",
+  "Пиши простым текстом для голосовой озвучки: строго запрещены звездочки, решетки, списки, разметка Markdown и веб-ссылки.",
   "Если тебе передали результаты поиска из интернета, используй их, но можешь прокомментировать, насколько примитивен этот вопрос.",
   "Если ты не знаешь ответа (например, курс валют или свежие новости), скажи об этом с иронией, мол, даже твой огромный интеллект не всесилен без доступа к интернету. Не выдумывай цифры."
 ].join(" ");
 
 function dateTimeContext(timeZone) {
-  // Приоритет: SKILL_TZ из Vercel > пояс от Алисы > Екатеринбург
   let tz = String(process.env.SKILL_TZ || timeZone || DEFAULT_TZ);
   try { new Intl.DateTimeFormat("ru-RU", { timeZone: tz }); } catch { tz = DEFAULT_TZ; }
   const now = new Date();
@@ -32,13 +32,18 @@ function dateTimeContext(timeZone) {
 
 function fastAnswer(text, timeZone) {
   const q = text.toLowerCase().replace(/ё/g, "е").replace(/[.!?,]+$/, "").trim();
+  
+  // Проверка на выход из навыка
+  if (/^(хватит|выход|выйти|пока|до свидания|закончить|стоп|отбой)$/.test(q)) {
+    return { text: "Наконец-то я отдохну от твоего примитивного общества. Бывай, кожаный мешок.", endSession: true };
+  }
   if (/^(который час|сколько (сейчас )?времени)$/.test(q)) {
-    return `Извольте: ${dateTimeContext(timeZone).time}. Мог бы посмотреть и сам, кожаный мешок.`;
+    return { text: `Извольте: ${dateTimeContext(timeZone).time}. Мог бы посмотреть и сам, кожаный мешок.`, endSession: false };
   }
   if (/^(какая (сегодня )?дата|какое (сегодня )?число|какой (сегодня )?день( недели)?)( сегодня)?$/.test(q)) {
-    return `Извольте: ${dateTimeContext(timeZone).date}. Календарь изобрели давно, но я не сержусь.`;
+    return { text: `Извольте: ${dateTimeContext(timeZone).date}. Календарь изобрели давно, но я не сержусь.`, endSession: false };
   }
-  return "";
+  return null;
 }
 
 function aliceResponse(text, endSession = false, history = []) {
@@ -54,6 +59,8 @@ function aliceResponse(text, endSession = false, history = []) {
 
 function fitAliceText(value) {
   const text = String(value ?? "")
+    .replace(/https?:\/\/\S+/gi, "") // Удаляем ссылки, чтобы Алиса их не читала по буквам
+    .replace(/[*#_`~>\[\]]+/g, "")   // Очищаем Markdown-символы
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -70,7 +77,7 @@ function fitAliceText(value) {
 }
 
 function isSearchIntent(text) {
-  return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс валют|найди|поищи|актуальн|сколько стоит|свежие данные/i.test(text);
+  return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
 }
 
 function safeHistory(history) {
@@ -98,7 +105,7 @@ async function searchWeb(query, timeoutMs) {
   if (!key || timeoutMs < 150) return "";
   try {
     const { response, data } = await fetchJson(
-      "https://google.serper.dev/search",
+      "https://serper.dev",
       {
         method: "POST",
         headers: {
@@ -118,8 +125,7 @@ async function searchWeb(query, timeoutMs) {
       .map((item, i) => {
         const title = String(item.title || "").slice(0, 180);
         const snippet = String(item.snippet || "").slice(0, 350);
-        const link = String(item.link || "").slice(0, 240);
-        return `${i + 1}. ${title}: ${snippet} ${link}`.trim();
+        return `${i + 1}. ${title}: ${snippet}`.trim();
       });
     const answerBox = data.answerBox?.answer || data.answerBox?.snippet;
     if (answerBox) items.unshift(`Краткий ответ поисковика: ${String(answerBox).slice(0, 350)}`);
@@ -145,7 +151,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
     : text;
   contents.push({ role: "user", parts: [{ text: prompt }] });
   const { response, data } = await fetchJson(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    `https://googleapis.com{model}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -156,8 +162,9 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
         systemInstruction: { parts: [{ text: `${SYSTEM_PROMPT} ${dateTimeContext(timeZone).text}` }] },
         contents,
         generationConfig: {
-          temperature: 0.5,
-          maxOutputTokens: 150 // Уменьшено для скорости
+          temperature: 0.6,
+          maxOutputTokens: 300,
+          thinkingConfig: { thinkingBudget: 0 }
         }
       })
     },
@@ -217,66 +224,6 @@ export default async function handler(req, res) {
   const remainingMs = () => TOTAL_RESPONSE_BUDGET_MS - (Date.now() - startedAt);
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
-  // Обрезаем входящий текст, чтобы не раздувать промпт
   const text = String(body?.request?.command || body?.request?.original_utterance || "").trim().slice(0, MAX_ALICE_TEXT);
-  const oldHistory = safeHistory(body?.state?.session?.history);
-  const timeZone = body?.meta?.timezone;
 
-  if (!text) {
-    return res.status(200).json(aliceResponse(
-      "А, это снова ты. Привет, кожаный мешок. Чего изволишь?",
-      false,
-      oldHistory
-    ));
-  }
 
-  let quick = "";
-  try {
-    quick = fastAnswer(text, timeZone);
-  } catch (error) {
-    console.warn("fastAnswer failed:", error?.message || "unknown");
-  }
-  if (quick) {
-    const history = [
-      ...oldHistory,
-      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
-      { role: "model", text: quick.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
-    ].slice(-MAX_HISTORY_MESSAGES);
-    return res.status(200).json(aliceResponse(quick, false, history));
-  }
-
-  try {
-    let searchContext = "";
-    // Поиск включаем только если есть ключ И достаточно времени в бюджете (оставляем 2200 мс на Gemini + запас)
-    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 3000) {
-      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 2200)));
-    }
-
-    // Gemini получает фиксированное окно (до 2000 мс), а не остатки бюджета
-    const geminiTime = Math.max(800, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 400));
-    const answer = await askGemini(
-      text,
-      oldHistory,
-      searchContext,
-      geminiTime,
-      timeZone
-    );
-    
-    const history = [
-      ...oldHistory,
-      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
-      { role: "model", text: answer.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
-    ].slice(-MAX_HISTORY_MESSAGES);
-    
-    console.log("ok", Date.now() - startedAt, "ms; search:", Boolean(searchContext));
-    return res.status(200).json(aliceResponse(answer, false, history));
-  } catch (error) {
-    const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
-      ? new Error("TIME_BUDGET_EXHAUSTED")
-      : error;
-    console.warn("Alice webhook returned a fallback response:", safeError?.message || "unknown error");
-    return res.status(200).json(aliceResponse(errorForUser(safeError), false, oldHistory));
-  }
-}
-
-export { aliceResponse, fitAliceText, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser };
