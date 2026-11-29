@@ -2,9 +2,9 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
-const TOTAL_RESPONSE_BUDGET_MS = 4300;
+const TOTAL_RESPONSE_BUDGET_MS = 4800;
 const SERPER_TIMEOUT_MS = 850;
-const GEMINI_TIMEOUT_MS = 3000;
+const GEMINI_TIMEOUT_MS = 3800;
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
 const SYSTEM_PROMPT = [
@@ -32,8 +32,7 @@ function dateTimeContext(timeZone) {
 
 function fastAnswer(text, timeZone) {
   const q = text.toLowerCase().replace(/ё/g, "е").replace(/[.!?,]+$/, "").trim();
-  
-  // Проверка на выход из навыка
+
   if (/^(хватит|выход|выйти|пока|до свидания|закончить|стоп|отбой)$/.test(q)) {
     return { text: "Наконец-то я отдохну от твоего примитивного общества. Бывай, кожаный мешок.", endSession: true };
   }
@@ -59,8 +58,8 @@ function aliceResponse(text, endSession = false, history = []) {
 
 function fitAliceText(value) {
   const text = String(value ?? "")
-    .replace(/https?:\/\/\S+/gi, "") // Удаляем ссылки, чтобы Алиса их не читала по буквам
-    .replace(/[*#_`~>\[\]]+/g, "")   // Очищаем Markdown-символы
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*#_`~>]+/g, "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -177,7 +176,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
     if (status === 429) throw new Error("GEMINI_QUOTA");
     throw new Error("GEMINI_REQUEST_FAILED");
   }
-  const candidate = data?.candidates?.[0];
+  const candidate = Array.isArray(data?.candidates) ? data.candidates.at(0) : null;
   const answer = (candidate?.content?.parts || [])
     .map(part => typeof part.text === "string" ? part.text : "")
     .join("")
@@ -225,5 +224,7 @@ export default async function handler(req, res) {
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const text = String(body?.request?.command || body?.request?.original_utterance || "").trim().slice(0, MAX_ALICE_TEXT);
+  const oldHistory = safeHistory(body?.state?.session?.history);
+  const timeZone = body?.meta?.timezone;
 
-
+  if (text === "ping") {
