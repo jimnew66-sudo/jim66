@@ -162,8 +162,8 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone) {
         contents,
         generationConfig: {
           temperature: 0.6,
-          maxOutputTokens: 300,
-          thinkingConfig: { thinkingBudget: 0 }
+          maxOutputTokens: 300
+        
         }
       })
     },
