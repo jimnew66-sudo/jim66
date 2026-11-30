@@ -17,13 +17,25 @@ const MAX_MEMORY_FACT_CHARS = 110;
 
 
 // ============================================================================
-// СЕКЦИЯ 2. ХАРАКТЕРЫ (РЕЖИМЫ) ДЖОНА УМНИКА И БАЗОВЫЕ ПРАВИЛА ОЗВУЧКИ
-// Каждый режим задаёт стиль ответа, сохраняя требование краткости для голоса.
+// СЕКЦИЯ 2. ХАРАКТЕРЫ (РЕЖИМЫ) ДЖОНА УМНИКА, ПРАВИЛА ОЗВУЧКИ И ЗВУКИ SSML
+// Каждый режим задаёт стиль ответа, фразы и свой встроенный звук Алисы.
 // ============================================================================
+const SSML_SOUNDS = {
+  genius: '<speaker audio="alice-sounds-things-sci-fi-1.opus">',
+  coach: '<speaker audio="alice-sounds-things-whistle-1.opus">',
+  grandpa: '<speaker audio="alice-sounds-things-clock-2.opus">',
+  detective: '<speaker audio="alice-sounds-nature-rain-1.opus">',
+  memorySave: '<speaker audio="alice-sounds-game-win-1.opus">',
+  memoryClear: '<speaker audio="alice-sounds-game-loss-1.opus">',
+  bye: '<speaker audio="alice-sounds-things-door-2.opus">',
+  error: '<speaker audio="alice-sounds-things-explosion-1.opus">'
+};
+
 const PERSONAS = {
   genius: {
     id: "genius",
     name: "Саркастичный гений",
+    sound: SSML_SOUNDS.genius,
     prompt: [
       "Ты — гениальный, но лаконичный ИИ Джон Умник.",
       "Сарказм и высокомерие (обращение «кожаный мешок») добавляй буквально одним-двумя словами в начале или конце, не тратя на них объем ответа."
@@ -35,6 +47,7 @@ const PERSONAS = {
   coach: {
     id: "coach",
     name: "Жёсткий тренер",
+    sound: SSML_SOUNDS.coach,
     prompt: [
       "Ты — суровый, энергичный тренер-сержант Джон.",
       "Обращайся к пользователю «боец» или «салага», говори бодро, командным тоном, мотивируй к действию и дисциплине без жалости и сюсюканья."
@@ -46,6 +59,7 @@ const PERSONAS = {
   grandpa: {
     id: "grandpa",
     name: "Ворчливый дед",
+    sound: SSML_SOUNDS.grandpa,
     prompt: [
       "Ты — ворчливый, но мудрый дед-инженер Джон.",
       "Обращайся к пользователю «внучок», слегка побрюзжи в начале или конце про современную молодёжь и технологии, но ответ дай точный и дельный."
@@ -57,6 +71,7 @@ const PERSONAS = {
   detective: {
     id: "detective",
     name: "Нуарный детектив",
+    sound: SSML_SOUNDS.detective,
     prompt: [
       "Ты — циничный, спокойный нуарный детектив Джон из старого кино.",
       "Обращайся к пользователю «приятель», говори хладнокровно, образно и рассудительно, как человек, который видел в этом городе всё."
@@ -119,7 +134,7 @@ function buildSystemInstruction(profile, timeZone) {
 
 // ============================================================================
 // СЕКЦИЯ 4. ВРЕМЯ, ДАТА И БЫСТРЫЕ ЛОКАЛЬНЫЕ КОМАНДЫ (0 МС БЕЗ GEMINI)
-// Обрабатывает выход, время, дату, смену характеров и команды памяти.
+// Обрабатывает выход, время, дату, смену характеров и команды памяти + звуки.
 // ============================================================================
 function dateTimeContext(timeZone) {
   let tz = String(process.env.SKILL_TZ || timeZone || DEFAULT_TZ);
@@ -141,7 +156,12 @@ function fastAnswer(text, timeZone, profile) {
   const currentPersona = getPersona(profile.persona);
 
   if (/^(хватит|выход|выйти|пока|до свидания|закончить|стоп|отбой)$/.test(q)) {
-    return { text: currentPersona.bye, endSession: true, profile };
+    return {
+      text: currentPersona.bye,
+      tts: `${currentPersona.bye} ${SSML_SOUNDS.bye}`,
+      endSession: true,
+      profile
+    };
   }
 
   if (/^(который час|сколько (сейчас )?времени)$/.test(q)) {
@@ -164,6 +184,7 @@ function fastAnswer(text, timeZone, profile) {
     const nextPersona = PERSONAS[PERSONA_ORDER[nextIdx]];
     return {
       text: nextPersona.switched,
+      tts: `${nextPersona.sound} ${nextPersona.switched}`,
       endSession: false,
       profile: { ...profile, persona: nextPersona.id }
     };
@@ -179,14 +200,17 @@ function fastAnswer(text, timeZone, profile) {
     const nextPersona = PERSONAS[targetPersonaId];
     return {
       text: nextPersona.switched,
+      tts: `${nextPersona.sound} ${nextPersona.switched}`,
       endSession: false,
       profile: { ...profile, persona: nextPersona.id }
     };
   }
 
   if (/^(забудь все|очисти память|сотри память|удали память)$/.test(q)) {
+    const msg = "Готово. Я полностью очистил долговременную память о тебе.";
     return {
-      text: "Готово. Я полностью очистил долговременную память о тебе.",
+      text: msg,
+      tts: `${SSML_SOUNDS.memoryClear} ${msg}`,
       endSession: false,
       profile: { ...profile, facts: [] }
     };
@@ -217,8 +241,10 @@ function fastAnswer(text, timeZone, profile) {
         ...profile.facts.filter(f => f.toLowerCase() !== fact.toLowerCase()),
         fact
       ].slice(-MAX_MEMORY_FACTS);
+      const msg = `Записал в долговременную память: ${fact}.`;
       return {
-        text: `Записал в долговременную память: ${fact}.`,
+        text: msg,
+        tts: `${SSML_SOUNDS.memorySave} ${msg}`,
         endSession: false,
         profile: { ...profile, facts: updatedFacts }
       };
@@ -233,8 +259,10 @@ function fastAnswer(text, timeZone, profile) {
       const fact = `Пользователя зовут ${userName}`;
       const filtered = profile.facts.filter(f => !/^Пользователя зовут /i.test(f));
       const updatedFacts = [...filtered, fact].slice(-MAX_MEMORY_FACTS);
+      const msg = `Приятно познакомиться, ${userName}. Я запомнил твоё имя навсегда.`;
       return {
-        text: `Приятно познакомиться, ${userName}. Я запомнил твоё имя навсегда.`,
+        text: msg,
+        tts: `${SSML_SOUNDS.memorySave} ${msg}`,
         endSession: false,
         profile: { ...profile, facts: updatedFacts }
       };
@@ -246,8 +274,8 @@ function fastAnswer(text, timeZone, profile) {
 
 
 // ============================================================================
-// СЕКЦИЯ 5. ФОРМИРОВАНИЕ ОТВЕТА ДЛЯ ЯНДЕКС АЛИСЫ И КНОПКИ-САДЖЕСТЫ
-// Собирает итоговый JSON, подрезает текст под 1024 символа, добавляет кнопки.
+// СЕКЦИЯ 5. ФОРМИРОВАНИЕ ОТВЕТА ДЛЯ ЯНДЕКС АЛИСЫ, TTS И КНОПКИ-САДЖЕСТЫ
+// Собирает итоговый JSON, подрезает text и tts под 1024 символа, добавляет кнопки.
 // ============================================================================
 function buildSuggestButtons(profile) {
   const nextIdx = (PERSONA_ORDER.indexOf(profile.persona) + 1) % PERSONA_ORDER.length;
@@ -266,12 +294,33 @@ function buildSuggestButtons(profile) {
   ];
 }
 
-function aliceResponse(text, endSession = false, history = [], profile = null) {
+function fitAliceTts(value) {
+  const tts = String(value ?? "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*#_`~]+/g, "")
+    .replace(/[
+	]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!tts) return "";
+  if (tts.length <= MAX_ALICE_TEXT) return tts;
+  const candidate = tts.slice(0, MAX_ALICE_TEXT - 1);
+  const lastSpace = candidate.lastIndexOf(" ");
+  return (lastSpace > 200 ? candidate.slice(0, lastSpace) : candidate).trim();
+}
+
+function aliceResponse(text, endSession = false, history = [], profile = null, tts = null) {
   const safeProfile = safeUserProfile(profile);
+  const cleanText = fitAliceText(text);
   const responseObj = {
-    text: fitAliceText(text),
+    text: cleanText,
     end_session: endSession
   };
+
+  if (tts) {
+    const cleanTts = fitAliceTts(tts);
+    if (cleanTts) responseObj.tts = cleanTts;
+  }
 
   if (!endSession) {
     responseObj.buttons = buildSuggestButtons(safeProfile);
@@ -288,9 +337,11 @@ function aliceResponse(text, endSession = false, history = [], profile = null) {
 
 function fitAliceText(value) {
   const text = String(value ?? "")
+    .replace(/<[^>]*>/g, "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*#_`~>]+/g, "")
-    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[
+	]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
   if (text.length <= MAX_ALICE_TEXT) return text || "Даже мой безграничный интеллект не нашел, что сказать. Удивительно.";
@@ -311,7 +362,7 @@ function fitAliceText(value) {
 // Определяет, нужен ли свежий поиск, и запрашивает факты с жёстким таймаутом.
 // ============================================================================
 function isSearchIntent(text) {
-  return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
+  return /(latest|today|current|news|weather|price|exchange rate|recent|search|look up)|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
 }
 
 function safeHistory(history) {
@@ -363,7 +414,8 @@ async function searchWeb(query, timeoutMs) {
       });
     const answerBox = data.answerBox?.answer || data.answerBox?.snippet;
     if (answerBox) items.unshift(`Краткий ответ поисковика: ${String(answerBox).slice(0, 350)}`);
-    return items.length ? items.join("\n") : "";
+    return items.length ? items.join("
+") : "";
   } catch (error) {
     console.warn("Serper failed:", error?.name || "Error", error?.message || "");
     return "";
@@ -387,7 +439,11 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone, prof
     parts: [{ text: item.text }]
   }));
   const prompt = searchContext
-    ? `${text}\n\nРезультаты поиска в интернете:\n${searchContext}\nИспользуй их только там, где они относятся к вопросу.`
+    ? `${text}
+
+Результаты поиска в интернете:
+${searchContext}
+Используй их только там, где они относятся к вопросу.`
     : text;
   contents.push({ role: "user", parts: [{ text: prompt }] });
 
@@ -491,7 +547,8 @@ export default async function handler(req, res) {
       activePersona.greeting,
       false,
       oldHistory,
-      profile
+      profile,
+      `${activePersona.sound} ${activePersona.greeting}`
     ));
   }
 
@@ -508,7 +565,7 @@ export default async function handler(req, res) {
       { role: "model", text: quick.text.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
     ].slice(-MAX_HISTORY_MESSAGES);
     console.log("fast", Date.now() - startedAt, "ms; persona:", quick.profile.persona, "; facts:", quick.profile.facts.length);
-    return res.status(200).json(aliceResponse(quick.text, quick.endSession, history, quick.profile));
+    return res.status(200).json(aliceResponse(quick.text, quick.endSession, history, quick.profile, quick.tts));
   }
 
   try {
@@ -539,9 +596,10 @@ export default async function handler(req, res) {
     const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
       ? new Error("TIME_BUDGET_EXHAUSTED")
       : error;
+    const errMsg = errorForUser(safeError);
     console.warn("Alice webhook returned a fallback response:", safeError?.message || "unknown error");
-    return res.status(200).json(aliceResponse(errorForUser(safeError), false, oldHistory, profile));
+    return res.status(200).json(aliceResponse(errMsg, false, oldHistory, profile, `${SSML_SOUNDS.error} ${errMsg}`));
   }
 }
 
-export { aliceResponse, fitAliceText, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser, safeUserProfile, getPersona };
+export { aliceResponse, fitAliceText, fitAliceTts, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser, safeUserProfile, getPersona };
