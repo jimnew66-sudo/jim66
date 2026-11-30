@@ -21,15 +21,16 @@ const MAX_MEMORY_FACT_CHARS = 110;
 // Каждый режим задаёт стиль ответа, фразы и свой встроенный звук Алисы.
 // ============================================================================
 const SSML_SOUNDS = {
-  genius: '<speaker audio="alice-sounds-things-sci-fi-1.opus">',
-  coach: '<speaker audio="alice-sounds-things-whistle-1.opus">',
-  grandpa: '<speaker audio="alice-sounds-things-clock-2.opus">',
+  genius: '<speaker audio="alice-sounds-game-powerup-2.opus">',
+  coach: '<speaker audio="alice-music-horn-1.opus">',
+  grandpa: '<speaker audio="alice-sounds-human-cough-1.opus">',
   detective: '<speaker audio="alice-sounds-nature-rain-1.opus">',
-  memorySave: '<speaker audio="alice-sounds-game-win-1.opus">',
-  memoryClear: '<speaker audio="alice-sounds-game-loss-1.opus">',
+  memorySave: '<speaker audio="alice-sounds-game-8-bit-coin-1.opus">',
+  memoryClear: '<speaker audio="alice-sounds-things-glass-1.opus">',
   bye: '<speaker audio="alice-sounds-things-door-2.opus">',
-  error: '<speaker audio="alice-sounds-things-explosion-1.opus">'
+  error: '<speaker audio="alice-sounds-game-powerup-1.opus">'
 };
+
 
 const PERSONAS = {
   genius: {
