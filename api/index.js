@@ -298,8 +298,7 @@ function fitAliceTts(value) {
   const tts = String(value ?? "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*#_`~]+/g, "")
-    .replace(/[
-	]+/g, " ")
+    .replace(/[\x0d\x0a\x09]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
   if (!tts) return "";
@@ -340,8 +339,7 @@ function fitAliceText(value) {
     .replace(/<[^>]*>/g, "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/[*#_`~>]+/g, "")
-    .replace(/[
-	]+/g, " ")
+    .replace(/[\x0d\x0a\x09]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
   if (text.length <= MAX_ALICE_TEXT) return text || "Даже мой безграничный интеллект не нашел, что сказать. Удивительно.";
@@ -362,7 +360,7 @@ function fitAliceText(value) {
 // Определяет, нужен ли свежий поиск, и запрашивает факты с жёстким таймаутом.
 // ============================================================================
 function isSearchIntent(text) {
-  return /(latest|today|current|news|weather|price|exchange rate|recent|search|look up)|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
+  return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
 }
 
 function safeHistory(history) {
@@ -414,8 +412,8 @@ async function searchWeb(query, timeoutMs) {
       });
     const answerBox = data.answerBox?.answer || data.answerBox?.snippet;
     if (answerBox) items.unshift(`Краткий ответ поисковика: ${String(answerBox).slice(0, 350)}`);
-    return items.length ? items.join("
-") : "";
+    const nl = String.fromCharCode(10);
+    return items.length ? items.join(nl) : "";
   } catch (error) {
     console.warn("Serper failed:", error?.name || "Error", error?.message || "");
     return "";
@@ -439,11 +437,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone, prof
     parts: [{ text: item.text }]
   }));
   const prompt = searchContext
-    ? `${text}
-
-Результаты поиска в интернете:
-${searchContext}
-Используй их только там, где они относятся к вопросу.`
+    ? `${text} — Результаты поиска в интернете: ${searchContext} — Используй их только там, где они относятся к вопросу.`
     : text;
   contents.push({ role: "user", parts: [{ text: prompt }] });
 
