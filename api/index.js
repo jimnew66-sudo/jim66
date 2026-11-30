@@ -7,7 +7,7 @@ const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
 const TOTAL_RESPONSE_BUDGET_MS = 4900;
-const SERPER_TIMEOUT_MS = 850;
+const SERPER_TIMEOUT_MS = 1350;
 const GEMINI_TIMEOUT_MS = 4500;
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
@@ -97,7 +97,6 @@ function safeUserProfile(rawState) {
 }
 
 function readPersistentProfile(body) {
-  // Приоритет — user_state (для авторизованных), резерв — application_state (для колонки без аккаунта)
   const userState = body?.state?.user;
   if (userState && typeof userState === "object" && Object.keys(userState).length > 0) {
     return safeUserProfile(userState);
@@ -110,7 +109,7 @@ function buildSystemInstruction(profile, timeZone) {
   const parts = [persona.prompt, BASE_SYSTEM_RULES];
 
   if (profile.facts.length > 0) {
-    parts.push(`Долговременная память о пользователе (учитывай эти факты в ответах): ${profile.facts.join("; ")}.`);
+    parts.push(`Долговременная память о пользователе (обязательно используй эти факты при ответе, не говори что не знаешь пользователя): ${profile.facts.join("; ")}.`);
   }
 
   parts.push(dateTimeContext(timeZone).text);
@@ -163,7 +162,7 @@ function fastAnswer(text, timeZone, profile) {
     };
   }
 
-  if (/^(смени|поменяй|переключи|следующий) (характер|режим|образ)$/.test(q)) {
+  if (/^(смени|поменяй|переключи|следующий) (характер|режим|образ)$/.test(q) || /^режим:\s*/.test(q)) {
     const nextIdx = (PERSONA_ORDER.indexOf(profile.persona) + 1) % PERSONA_ORDER.length;
     const nextPersona = PERSONAS[PERSONA_ORDER[nextIdx]];
     return {
@@ -188,7 +187,7 @@ function fastAnswer(text, timeZone, profile) {
     };
   }
 
-  // 4. Управление долговременной памятью (запись, чтение, очистка)
+  // 4. Управление долговременной памятью (очистка, чтение, запись)
   if (/^(забудь все|очисти память|сотри память|удали память)$/.test(q)) {
     return {
       text: "Готово. Я полностью очистил долговременную память о тебе.",
@@ -212,18 +211,16 @@ function fastAnswer(text, timeZone, profile) {
     };
   }
 
-  const rememberMatch = cleanText.match(/^(?:джон\s+)?(?:запомни(?:\s+что)?|запиши(?:\s+что)?|сохрани(?:\s+что)?)\s*[,:-]?\s+(.+)$/i);
-  if (rememberMatch && rememberMatch[1]) {
-    const fact = rememberMatch[1].replace(/[.!?]+$/, "").trim().slice(0, MAX_MEMORY_FACT_CHARS);
+  // Запись произвольного факта: «Запомни, что я люблю кофе» / «Запомни мой город Екатеринбург»
+  const rememberRegex = /^(?:джон[\s,]+)?(?:запомни(?:\s+что)?|запиши(?:\s+что)?|сохрани(?:\s+что)?)\s*[,:-]?\s+(.+)$/i;
+  const rememberMatch = rememberRegex.exec(cleanText);
+  if (rememberMatch) {
+    const rawFact = rememberMatch.at(1) || "";
+    const fact = rawFact.replace(/[.!?]+$/, "").trim().slice(0, MAX_MEMORY_FACT_CHARS);
     if (fact.length >= 2) {
-      const updatedFacts = [...profile.facts.filter(f => f.toLowerCase() !== fact.toLowerCase()), fact].slice(-MAX_MEMORY_FACTS);
+      const updatedFacts = [
+        ...profile.facts.filter(f => f.toLowerCase() !== fact.toLowerCase()),
+        fact
+      ].slice(-MAX_MEMORY_FACTS);
       return {
         text: `Записал в долговременную память: ${fact}.`,
-        endSession: false,
-        profile: { ...profile, facts: updatedFacts }
-      };
-    }
-  }
-
-
-
