@@ -111,11 +111,15 @@ const PERSONA_JOKES = {
 const PERSONA_ORDER = ["genius", "coach", "grandpa", "detective"];
 
 function hasPersona(personaId) {
-  return typeof personaId === "string" && Object.prototype.hasOwnProperty.call(PERSONAS, personaId);
+  return typeof personaId === "string" && Object.hasOwn(PERSONAS, personaId);
 }
 
 function getPersona(personaId) {
   return hasPersona(personaId) ? PERSONAS[personaId] : PERSONAS.genius;
+}
+
+function ssmlPause(ms) {
+  return `sil <${String.fromCharCode(91)}${ms}${String.fromCharCode(93)}>`;
 }
 
 function formatPersonaTts(personaId, text, withSound = false) {
@@ -133,9 +137,9 @@ function formatPersonaTts(personaId, text, withSound = false) {
     const hasPunct = /[.,!?;:—-]$/.test(words[i]);
     if (!isLast) {
       if (hasPunct) {
-        spacedWords.push("sil <[450]>");
+        spacedWords.push(ssmlPause(450));
       } else if ((i + 1) % 5 === 0) {
-        spacedWords.push("sil <[220]>");
+        spacedWords.push(ssmlPause(220));
       }
     }
   }
@@ -144,9 +148,9 @@ function formatPersonaTts(personaId, text, withSound = false) {
   const voiceBlock = `<speaker effect="pitch_down"> ${slowGrandpaText} <speaker effect="-">`;
 
   if (withSound && persona.sound) {
-    return `${persona.sound} sil <[350]> ${voiceBlock}`;
+    return `${persona.sound} ${ssmlPause(350)} ${voiceBlock}`;
   }
-  return `sil <[250]> ${voiceBlock}`;
+  return `${ssmlPause(250)} ${voiceBlock}`;
 }
 
 const BASE_SYSTEM_RULES = [
@@ -199,4 +203,3 @@ function buildSystemInstruction(profile, timeZone) {
 // Обрабатывает выход, время, дату, анекдоты, смену характеров и команды памяти.
 // ============================================================================
 function dateTimeContext(timeZone) {
-  let tz = String(process.env.SKILL_TZ || timeZone || DEFAULT_TZ);
