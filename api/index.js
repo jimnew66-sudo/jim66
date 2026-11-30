@@ -97,7 +97,7 @@ function formatPersonaTts(personaId, text, withSound = false) {
     if (!isLast) {
       if (hasPunct) {
         spacedWords.push("sil <[450]>");
-      } else if ((i + 1) % 3 === 0) {
+      } else if ((i + 1) % 5 === 0) {
         spacedWords.push("sil <[220]>");
       }
     }
