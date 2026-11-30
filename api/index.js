@@ -31,7 +31,6 @@ const SSML_SOUNDS = {
   error: '<speaker audio="alice-sounds-game-powerup-1.opus">'
 };
 
-
 const PERSONAS = {
   genius: {
     id: "genius",
@@ -84,6 +83,20 @@ const PERSONAS = {
 };
 
 const PERSONA_ORDER = ["genius", "coach", "grandpa", "detective"];
+
+// Индивидуальная настройка голоса SSML (применена только для режима «Дед»)
+function formatPersonaTts(personaId, text, withSound = false) {
+  const persona = PERSONAS[personaId] || PERSONAS.genius;
+  const styledSpeech = personaId === "grandpa"
+    ? `<prosody rate="84%" pitch="-8%">${text}</prosody>`
+    : text;
+
+  if (withSound && persona.sound) {
+    const pause = personaId === "grandpa" ? " sil <[350]> " : " ";
+    return `${persona.sound}${pause}${styledSpeech}`;
+  }
+  return styledSpeech;
+}
 
 const BASE_SYSTEM_RULES = [
   "Отвечай максимально коротко и строго по делу (1–2 предложения), без воды, долгих вступлений и моралей.",
@@ -159,22 +172,26 @@ function fastAnswer(text, timeZone, profile) {
   if (/^(хватит|выход|выйти|пока|до свидания|закончить|стоп|отбой)$/.test(q)) {
     return {
       text: currentPersona.bye,
-      tts: `${currentPersona.bye} ${SSML_SOUNDS.bye}`,
+      tts: `${formatPersonaTts(profile.persona, currentPersona.bye, false)} ${SSML_SOUNDS.bye}`,
       endSession: true,
       profile
     };
   }
 
   if (/^(который час|сколько (сейчас )?времени)$/.test(q)) {
-    return { text: `Сейчас ${dateTimeContext(timeZone).time}.`, endSession: false, profile };
+    const msg = `Сейчас ${dateTimeContext(timeZone).time}.`;
+    return { text: msg, tts: formatPersonaTts(profile.persona, msg, false), endSession: false, profile };
   }
   if (/^(какая (сегодня )?дата|какое (сегодня )?число|какой (сегодня )?день( недели)?)( сегодня)?$/.test(q)) {
-    return { text: `Сегодня ${dateTimeContext(timeZone).date}.`, endSession: false, profile };
+    const msg = `Сегодня ${dateTimeContext(timeZone).date}.`;
+    return { text: msg, tts: formatPersonaTts(profile.persona, msg, false), endSession: false, profile };
   }
 
   if (/^(какой (сейчас )?характер|кто ты|твой режим|какой режим)$/.test(q)) {
+    const msg = `Сейчас активен режим: ${currentPersona.name}. Доступны: гений, тренер, дед и детектив.`;
     return {
-      text: `Сейчас активен режим: ${currentPersona.name}. Доступны: гений, тренер, дед и детектив.`,
+      text: msg,
+      tts: formatPersonaTts(profile.persona, msg, false),
       endSession: false,
       profile
     };
@@ -185,7 +202,7 @@ function fastAnswer(text, timeZone, profile) {
     const nextPersona = PERSONAS[PERSONA_ORDER[nextIdx]];
     return {
       text: nextPersona.switched,
-      tts: `${nextPersona.sound} ${nextPersona.switched}`,
+      tts: formatPersonaTts(nextPersona.id, nextPersona.switched, true),
       endSession: false,
       profile: { ...profile, persona: nextPersona.id }
     };
@@ -201,7 +218,7 @@ function fastAnswer(text, timeZone, profile) {
     const nextPersona = PERSONAS[targetPersonaId];
     return {
       text: nextPersona.switched,
-      tts: `${nextPersona.sound} ${nextPersona.switched}`,
+      tts: formatPersonaTts(nextPersona.id, nextPersona.switched, true),
       endSession: false,
       profile: { ...profile, persona: nextPersona.id }
     };
@@ -211,7 +228,7 @@ function fastAnswer(text, timeZone, profile) {
     const msg = "Готово. Я полностью очистил долговременную память о тебе.";
     return {
       text: msg,
-      tts: `${SSML_SOUNDS.memoryClear} ${msg}`,
+      tts: `${SSML_SOUNDS.memoryClear} ${formatPersonaTts(profile.persona, msg, false)}`,
       endSession: false,
       profile: { ...profile, facts: [] }
     };
@@ -219,14 +236,18 @@ function fastAnswer(text, timeZone, profile) {
 
   if (/^(что ты (обо мне )?(помнишь|знаешь)|покажи память|моя память)$/.test(q)) {
     if (profile.facts.length === 0) {
+      const msg = "В моей долговременной памяти пока пусто. Скажи: «Запомни, что…», и я сохраню это.";
       return {
-        text: "В моей долговременной памяти пока пусто. Скажи: «Запомни, что…», и я сохраню это.",
+        text: msg,
+        tts: formatPersonaTts(profile.persona, msg, false),
         endSession: false,
         profile
       };
     }
+    const msg = `Вот что я о тебе помню: ${profile.facts.join(". ")}.`;
     return {
-      text: `Вот что я о тебе помню: ${profile.facts.join(". ")}.`,
+      text: msg,
+      tts: formatPersonaTts(profile.persona, msg, false),
       endSession: false,
       profile
     };
@@ -245,7 +266,7 @@ function fastAnswer(text, timeZone, profile) {
       const msg = `Записал в долговременную память: ${fact}.`;
       return {
         text: msg,
-        tts: `${SSML_SOUNDS.memorySave} ${msg}`,
+        tts: `${SSML_SOUNDS.memorySave} ${formatPersonaTts(profile.persona, msg, false)}`,
         endSession: false,
         profile: { ...profile, facts: updatedFacts }
       };
@@ -263,7 +284,7 @@ function fastAnswer(text, timeZone, profile) {
       const msg = `Приятно познакомиться, ${userName}. Я запомнил твоё имя навсегда.`;
       return {
         text: msg,
-        tts: `${SSML_SOUNDS.memorySave} ${msg}`,
+        tts: `${SSML_SOUNDS.memorySave} ${formatPersonaTts(profile.persona, msg, false)}`,
         endSession: false,
         profile: { ...profile, facts: updatedFacts }
       };
@@ -543,7 +564,7 @@ export default async function handler(req, res) {
       false,
       oldHistory,
       profile,
-      `${activePersona.sound} ${activePersona.greeting}`
+      formatPersonaTts(profile.persona, activePersona.greeting, true)
     ));
   }
 
@@ -586,7 +607,7 @@ export default async function handler(req, res) {
     ].slice(-MAX_HISTORY_MESSAGES);
 
     console.log("ok", Date.now() - startedAt, "ms; persona:", profile.persona, "; facts:", profile.facts.length, "; search:", Boolean(searchContext));
-    return res.status(200).json(aliceResponse(answer, false, history, profile));
+    return res.status(200).json(aliceResponse(answer, false, history, profile, formatPersonaTts(profile.persona, answer, false)));
   } catch (error) {
     const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
       ? new Error("TIME_BUDGET_EXHAUSTED")
@@ -597,4 +618,4 @@ export default async function handler(req, res) {
   }
 }
 
-export { aliceResponse, fitAliceText, fitAliceTts, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser, safeUserProfile, getPersona };
+export { aliceResponse, fitAliceText, fitAliceTts, formatPersonaTts, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser, safeUserProfile, getPersona };
