@@ -111,7 +111,7 @@ const PERSONA_JOKES = {
 const PERSONA_ORDER = ["genius", "coach", "grandpa", "detective"];
 
 function hasPersona(personaId) {
-  return typeof personaId === "string" && Object.hasOwn(PERSONAS, personaId);
+  return typeof personaId === "string" && Object.prototype.hasOwnProperty.call(PERSONAS, personaId);
 }
 
 function getPersona(personaId) {
@@ -200,4 +200,3 @@ function buildSystemInstruction(profile, timeZone) {
 // ============================================================================
 function dateTimeContext(timeZone) {
   let tz = String(process.env.SKILL_TZ || timeZone || DEFAULT_TZ);
-  try { new Intl.DateTimeFormat("ru-RU", { timeZone: tz }); } catch { tz = DEFAULT_TZ; }
