@@ -140,12 +140,10 @@ function fastAnswer(text, timeZone, profile) {
   const q = cleanText.toLowerCase().replace(/ё/g, "е").replace(/[.!?,]+$/, "").trim();
   const currentPersona = getPersona(profile.persona);
 
-  // 1. Выход из навыка
   if (/^(хватит|выход|выйти|пока|до свидания|закончить|стоп|отбой)$/.test(q)) {
     return { text: currentPersona.bye, endSession: true, profile };
   }
 
-  // 2. Текущее время и дата
   if (/^(который час|сколько (сейчас )?времени)$/.test(q)) {
     return { text: `Сейчас ${dateTimeContext(timeZone).time}.`, endSession: false, profile };
   }
@@ -153,7 +151,6 @@ function fastAnswer(text, timeZone, profile) {
     return { text: `Сегодня ${dateTimeContext(timeZone).date}.`, endSession: false, profile };
   }
 
-  // 3. Управление характерами (режимами)
   if (/^(какой (сейчас )?характер|кто ты|твой режим|какой режим)$/.test(q)) {
     return {
       text: `Сейчас активен режим: ${currentPersona.name}. Доступны: гений, тренер, дед и детектив.`,
@@ -187,7 +184,6 @@ function fastAnswer(text, timeZone, profile) {
     };
   }
 
-  // 4. Управление долговременной памятью (очистка, чтение, запись)
   if (/^(забудь все|очисти память|сотри память|удали память)$/.test(q)) {
     return {
       text: "Готово. Я полностью очистил долговременную память о тебе.",
@@ -211,7 +207,6 @@ function fastAnswer(text, timeZone, profile) {
     };
   }
 
-  // Запись произвольного факта: «Запомни, что я люблю кофе» / «Запомни мой город Екатеринбург»
   const rememberRegex = /^(?:джон[\s,]+)?(?:запомни(?:\s+что)?|запиши(?:\s+что)?|сохрани(?:\s+что)?)\s*[,:-]?\s+(.+)$/i;
   const rememberMatch = rememberRegex.exec(cleanText);
   if (rememberMatch) {
@@ -224,3 +219,329 @@ function fastAnswer(text, timeZone, profile) {
       ].slice(-MAX_MEMORY_FACTS);
       return {
         text: `Записал в долговременную память: ${fact}.`,
+        endSession: false,
+        profile: { ...profile, facts: updatedFacts }
+      };
+    }
+  }
+
+  const nameRegex = /^(?:джон[\s,]+)?(?:запомни[\s,]+(?:что\s+)?)?меня зовут\s+([А-Яа-яЁёA-Za-z-]{2,30})[.!?]*$/i;
+  const nameMatch = nameRegex.exec(cleanText);
+  if (nameMatch) {
+    const userName = (nameMatch.at(1) || "").trim();
+    if (userName) {
+      const fact = `Пользователя зовут ${userName}`;
+      const filtered = profile.facts.filter(f => !/^Пользователя зовут /i.test(f));
+      const updatedFacts = [...filtered, fact].slice(-MAX_MEMORY_FACTS);
+      return {
+        text: `Приятно познакомиться, ${userName}. Я запомнил твоё имя навсегда.`,
+        endSession: false,
+        profile: { ...profile, facts: updatedFacts }
+      };
+    }
+  }
+
+  return null;
+}
+
+
+// ============================================================================
+// СЕКЦИЯ 5. ФОРМИРОВАНИЕ ОТВЕТА ДЛЯ ЯНДЕКС АЛИСЫ И КНОПКИ-САДЖЕСТЫ
+// Собирает итоговый JSON, подрезает текст под 1024 символа, добавляет кнопки.
+// ============================================================================
+function buildSuggestButtons(profile) {
+  const nextIdx = (PERSONA_ORDER.indexOf(profile.persona) + 1) % PERSONA_ORDER.length;
+  const nextShortNames = {
+    genius: "Гений",
+    coach: "Тренер",
+    grandpa: "Дед",
+    detective: "Детектив"
+  };
+
+  return [
+    { title: `Режим: ${nextShortNames[PERSONA_ORDER[nextIdx]]}`, hide: true },
+    { title: "Что ты помнишь?", hide: true },
+    { title: "Погода сегодня", hide: true },
+    { title: "Курс доллара", hide: true }
+  ];
+}
+
+function aliceResponse(text, endSession = false, history = [], profile = null) {
+  const safeProfile = safeUserProfile(profile);
+  const responseObj = {
+    text: fitAliceText(text),
+    end_session: endSession
+  };
+
+  if (!endSession) {
+    responseObj.buttons = buildSuggestButtons(safeProfile);
+  }
+
+  return {
+    version: "1.0",
+    response: responseObj,
+    session_state: { history },
+    user_state_update: safeProfile,
+    application_state: safeProfile
+  };
+}
+
+function fitAliceText(value) {
+  const text = String(value ?? "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*#_`~>]+/g, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (text.length <= MAX_ALICE_TEXT) return text || "Даже мой безграничный интеллект не нашел, что сказать. Удивительно.";
+  const candidate = text.slice(0, MAX_ALICE_TEXT - 1);
+  const sentenceEnd = Math.max(
+    candidate.lastIndexOf(". "),
+    candidate.lastIndexOf("! "),
+    candidate.lastIndexOf("? ")
+  );
+  if (sentenceEnd >= 300) return candidate.slice(0, sentenceEnd + 1).trim();
+  const lastSpace = candidate.lastIndexOf(" ");
+  return (lastSpace > 200 ? candidate.slice(0, lastSpace) : candidate).trim() + "…";
+}
+
+
+// ============================================================================
+// СЕКЦИЯ 6. СЕТЕВЫЕ УТИЛИТЫ И ПОИСК В ИНТЕРНЕТЕ (SERPER API)
+// Определяет, нужен ли свежий поиск, и запрашивает факты с жёстким таймаутом.
+// ============================================================================
+function isSearchIntent(text) {
+  return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
+}
+
+function safeHistory(history) {
+  if (!Array.isArray(history)) return [];
+  return history
+    .filter(item => item && (item.role === "user" || item.role === "model") && typeof item.text === "string")
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map(item => ({ role: item.role, text: item.text.slice(0, MAX_HISTORY_MESSAGE_CHARS) }));
+}
+
+async function fetchJson(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(100, timeoutMs));
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    return { response, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWeb(query, timeoutMs) {
+  const key = process.env.SERPER_API_KEY;
+  if (!key || timeoutMs < 150) return "";
+  try {
+    const { response, data } = await fetchJson(
+      "https://google.serper.dev/search",
+      {
+        method: "POST",
+        headers: {
+          "X-API-KEY": key,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ q: query, gl: "ru", hl: "ru", num: 3 })
+      },
+      Math.min(SERPER_TIMEOUT_MS, timeoutMs)
+    );
+    if (!response.ok) {
+      console.warn("Serper request failed with HTTP", response.status);
+      return "";
+    }
+    const items = (Array.isArray(data.organic) ? data.organic : [])
+      .slice(0, 3)
+      .map((item, i) => {
+        const title = String(item.title || "").slice(0, 180);
+        const snippet = String(item.snippet || "").slice(0, 350);
+        return `${i + 1}. ${title}: ${snippet}`.trim();
+      });
+    const answerBox = data.answerBox?.answer || data.answerBox?.snippet;
+    if (answerBox) items.unshift(`Краткий ответ поисковика: ${String(answerBox).slice(0, 350)}`);
+    return items.length ? items.join("\n") : "";
+  } catch (error) {
+    console.warn("Serper failed:", error?.name || "Error", error?.message || "");
+    return "";
+  }
+}
+
+
+// ============================================================================
+// СЕКЦИЯ 7. ЗАПРОС К НЕЙРОСЕТИ GEMINI
+// Собирает инструкцию с характером + памятью + историей диалога и получает ответ.
+// ============================================================================
+async function askGemini(text, history, searchContext, timeoutMs, timeZone, profile) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("MISSING_GEMINI_KEY");
+  if (timeoutMs < 250) throw new Error("TIME_BUDGET_EXHAUSTED");
+  const model = String(process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(model)) throw new Error("INVALID_MODEL_NAME");
+
+  const contents = safeHistory(history).map(item => ({
+    role: item.role,
+    parts: [{ text: item.text }]
+  }));
+  const prompt = searchContext
+    ? `${text}\n\nРезультаты поиска в интернете:\n${searchContext}\nИспользуй их только там, где они относятся к вопросу.`
+    : text;
+  contents.push({ role: "user", parts: [{ text: prompt }] });
+
+  const systemText = buildSystemInstruction(profile, timeZone);
+
+  const { response, data } = await fetchJson(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents,
+        generationConfig: {
+          temperature: 0.65,
+          maxOutputTokens: 180
+        }
+      })
+    },
+    Math.min(GEMINI_TIMEOUT_MS, timeoutMs)
+  );
+  if (!response.ok) {
+    const status = Number(response.status);
+    console.error("Gemini request failed with HTTP", status, data?.error?.status || "", data?.error?.message || "");
+    if (status === 401 || status === 403) throw new Error("GEMINI_KEY_REJECTED");
+    if (status === 429) throw new Error("GEMINI_QUOTA");
+    throw new Error("GEMINI_REQUEST_FAILED");
+  }
+  const candidate = Array.isArray(data?.candidates) ? data.candidates.at(0) : null;
+  const answer = (candidate?.content?.parts || [])
+    .map(part => typeof part.text === "string" ? part.text : "")
+    .join("")
+    .trim();
+  if (!answer) {
+    if (data?.promptFeedback?.blockReason) throw new Error("GEMINI_BLOCKED");
+    throw new Error("GEMINI_EMPTY_RESPONSE");
+  }
+  if (candidate?.finishReason === "MAX_TOKENS") {
+    console.warn("Gemini reached the output token limit.");
+  }
+  return answer;
+}
+
+
+// ============================================================================
+// СЕКЦИЯ 8. ОБРАБОТКА ОШИБОК И ФОЛБЭК-СООБЩЕНИЯ
+// Превращает технические коды сбоев в понятные голосовые ответы.
+// ============================================================================
+const ERROR_MESSAGES = {
+  MISSING_GEMINI_KEY: "Сервер пока не настроен. Проверь переменную GEMINI_API_KEY в настройках Vercel.",
+  INVALID_MODEL_NAME: "Технический сбой: неверное имя модели в переменной GEMINI_MODEL.",
+  GEMINI_KEY_REJECTED: "Не удалось подключиться к Gemini. Проверь API-ключ в настройках Vercel.",
+  GEMINI_QUOTA: "Я слишком много думал для тебя сегодня. Мой искусственный мозг требует перезагрузки. Оставь меня в покое до завтра.",
+  GEMINI_REQUEST_FAILED: "Космос перегружен, кожаный мешок. Каналы связи забиты. Попробуй через минуту.",
+  GEMINI_BLOCKED: "Это я обсуждать не стану, кожаный мешок. Спроси что-нибудь другое.",
+  GEMINI_EMPTY_RESPONSE: "Даже мой безграничный интеллект не нашёл, что сказать. Попробуй спросить иначе.",
+  TIME_BUDGET_EXHAUSTED: "Мои сверхмощные процессоры зависли от твоей сложной речи. Сформулируй мысль короче, кожаный мешок."
+};
+
+function errorForUser(error) {
+  return ERROR_MESSAGES[error?.message] || "Связь с космосом прервалась. Даже у величайших умов бывают сбои. Попробуй ещё раз.";
+}
+
+
+// ============================================================================
+// СЕКЦИЯ 9. ГЛАВНЫЙ ОБРАБОТЧИК ВЕБХУКА VERCEL (ТОЧКА ВХОДА)
+// Принимает запрос от Яндекс Диалогов, управляет бюджетом времени и отвечает.
+// ============================================================================
+export default async function handler(req, res) {
+  if (req.method === "GET") {
+    return res.status(200).json({
+      ok: true,
+      service: "alice-gemini-serper",
+      message: "Webhook is ready. Yandex Dialogs should send POST requests to /api."
+    });
+  }
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "GET, POST");
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  const startedAt = Date.now();
+  const remainingMs = () => TOTAL_RESPONSE_BUDGET_MS - (Date.now() - startedAt);
+
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const text = String(body?.request?.command || body?.request?.original_utterance || "").trim().slice(0, MAX_ALICE_TEXT);
+  const oldHistory = safeHistory(body?.state?.session?.history);
+  const profile = readPersistentProfile(body);
+  const timeZone = body?.meta?.timezone;
+
+  if (text === "ping") {
+    return res.status(200).json(aliceResponse("pong", true, [], profile));
+  }
+
+  if (!text) {
+    const activePersona = getPersona(profile.persona);
+    return res.status(200).json(aliceResponse(
+      activePersona.greeting,
+      false,
+      oldHistory,
+      profile
+    ));
+  }
+
+  let quick = null;
+  try {
+    quick = fastAnswer(text, timeZone, profile);
+  } catch (error) {
+    console.warn("fastAnswer failed:", error?.message || "unknown");
+  }
+  if (quick) {
+    const history = quick.endSession ? [] : [
+      ...oldHistory,
+      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
+      { role: "model", text: quick.text.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
+    ].slice(-MAX_HISTORY_MESSAGES);
+    console.log("fast", Date.now() - startedAt, "ms; persona:", quick.profile.persona, "; facts:", quick.profile.facts.length);
+    return res.status(200).json(aliceResponse(quick.text, quick.endSession, history, quick.profile));
+  }
+
+  try {
+    let searchContext = "";
+    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 2400) {
+      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 1700)));
+    }
+
+    const geminiTime = Math.max(800, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 350));
+    const answer = await askGemini(
+      text,
+      oldHistory,
+      searchContext,
+      geminiTime,
+      timeZone,
+      profile
+    );
+
+    const history = [
+      ...oldHistory,
+      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
+      { role: "model", text: answer.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
+    ].slice(-MAX_HISTORY_MESSAGES);
+
+    console.log("ok", Date.now() - startedAt, "ms; persona:", profile.persona, "; facts:", profile.facts.length, "; search:", Boolean(searchContext));
+    return res.status(200).json(aliceResponse(answer, false, history, profile));
+  } catch (error) {
+    const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
+      ? new Error("TIME_BUDGET_EXHAUSTED")
+      : error;
+    console.warn("Alice webhook returned a fallback response:", safeError?.message || "unknown error");
+    return res.status(200).json(aliceResponse(errorForUser(safeError), false, oldHistory, profile));
+  }
+}
+
+export { aliceResponse, fitAliceText, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser, safeUserProfile, getPersona };
