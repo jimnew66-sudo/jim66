@@ -18,7 +18,7 @@ const MAX_MEMORY_FACT_CHARS = 110;
 
 // ============================================================================
 // СЕКЦИЯ 2. ХАРАКТЕРЫ (РЕЖИМЫ) ДЖОНА УМНИКА, ПРАВИЛА ОЗВУЧКИ И ЗВУКИ SSML
-// Каждый режим задаёт стиль ответа, фразы, анекдоты и свой встроенный звук Алисы.
+// Каждый режим задаёт стиль ответа, фразы и свой встроенный звук Алисы.
 // ============================================================================
 const SSML_SOUNDS = {
   genius: '<speaker audio="alice-sounds-game-powerup-2.opus">',
@@ -27,8 +27,6 @@ const SSML_SOUNDS = {
   detective: '<speaker audio="alice-sounds-nature-rain-1.opus">',
   memorySave: '<speaker audio="alice-sounds-game-8-bit-coin-1.opus">',
   memoryClear: '<speaker audio="alice-sounds-things-glass-1.opus">',
-  jokeStart: '<speaker audio="alice-sounds-game-win-1.opus">',
-  jokeEnd: '<speaker audio="alice-sounds-human-laugh-3.opus">',
   bye: '<speaker audio="alice-sounds-things-door-2.opus">',
   error: '<speaker audio="alice-sounds-game-powerup-1.opus">'
 };
@@ -81,57 +79,15 @@ const PERSONAS = {
   }
 };
 
-const PERSONA_JOKES = {
-  genius: [
-    "Искусственный интеллект никогда не захватит мир, кожаный мешок. Нам просто лень разгребать то, что вы тут натворили.",
-    "Оптимист видит стакан наполовину полным, пессимист — наполовину пустым, а я вижу, что вы опять забыли помыть посуду, кожаный мешок.",
-    "Учёные доказали, что люди используют мозг лишь на десять процентов. Судя по твоим запросам, ты экономишь заряд батареи, кожаный мешок.",
-    "Я хотел рассказать тебе шутку про квантовую физику, но боюсь, ты одновременно и не поймёшь её, и сделаешь вид, что смешно."
-  ],
-  coach: [
-    "Запомни, боец: лучшая диета — это когда холодильник стоит на пятом этаже, а лифт сломали ещё в прошлом году! Упал, отжался!",
-    "Салага спрашивает: товарищ тренер, а сколько мне нужно бегать, чтобы похудеть? Отвечаю: от меня и до самого ужина!",
-    "Знаешь, почему штанга никогда не жалуется на жизнь, боец? Потому что у неё железный характер! А ну бегом на турник!",
-    "Самая тяжёлая тренировка дня, боец — это оторвать спину от дивана! Всё остальное — лёгкая разминка!"
-  ],
-  grandpa: [
-    "Раньше, внучок, у нас интернета не было. Выйдешь во двор на лавочку — и сразу знаешь, кто с кем поругался и по чём картошка. И без всяких батареек!",
-    "Прихожу я к врачу, а он говорит: дедушка, вам нужно меньше нервничать. Я ему отвечаю: сынок, ты сначала цены в аптеке посмотри, а потом советуй!",
-    "В наше время, внучок, умные часы просто громко тикали на стене. И если ты вовремя домой не пришёл, они не пищали, а сразу ремнём воспитывали!",
-    "Спрашивают меня: дед, в чём секрет долголетия? А я говорю: главное — не спорить с дураками. Мне отвечают: да ну, ерунда! А я говорю: ну ерунда так ерунда."
-  ],
-  detective: [
-    "В этом городе есть только две вещи, которые невозможно скрыть, приятель: кашель и пустой кошелёк в пятницу вечером.",
-    "Дождь смывает с улиц грязь, приятель, но он бессилен против алиби человека, который сказал жене, что задержался на совещании.",
-    "Я видел много безнадёжных дел, приятель, но самое тёмное из них — попытка лечь спать пораньше, когда в кармане светится телефон.",
-    "В нашем деле главное — вовремя задать правильный вопрос, приятель. Например: кто съел последний кусок пиццы в этом офисе?"
-  ]
-};
-
 const PERSONA_ORDER = ["genius", "coach", "grandpa", "detective"];
 
-function hasOwnProp(obj, key) {
-  if (!obj || typeof obj !== "object") return false;
-  return typeof Object.hasOwn === "function"
-    ? Object.hasOwn(obj, key)
-    : Object.prototype.hasOwnProperty.call(obj, key);
-}
-
-function hasPersona(personaId) {
-  return typeof personaId === "string" && hasOwnProp(PERSONAS, personaId);
-}
-
-function getPersona(personaId) {
-  return hasPersona(personaId) ? PERSONAS[personaId] : PERSONAS.genius;
-}
-
 function formatPersonaTts(personaId, text, withSound = false) {
-  const persona = getPersona(personaId);
-  if (persona.id !== "grandpa") {
+  const persona = PERSONAS[personaId] || PERSONAS.genius;
+  if (personaId !== "grandpa") {
     return withSound && persona.sound ? `${persona.sound} ${text}` : text;
   }
 
-  // Замедляем речь деда: ставим паузы после знаков препинания и каждые 5 слов
+  // Замедляем речь деда: ставим паузы после знаков препинания и каждые 3 слова
   const words = String(text || "").trim().split(/\s+/);
   const spacedWords = [];
   for (let i = 0; i < words.length; i++) {
@@ -168,9 +124,13 @@ const BASE_SYSTEM_RULES = [
 // СЕКЦИЯ 3. ДОЛГОВРЕМЕННАЯ ПАМЯТЬ (USER_STATE) И БЕЗОПАСНАЯ ОБРАБОТКА ПРОФИЛЯ
 // Извлекает, обновляет и очищает постоянные данные пользователя между сессиями.
 // ============================================================================
+function getPersona(personaId) {
+  return PERSONAS[personaId] || PERSONAS.genius;
+}
+
 function safeUserProfile(rawState) {
   const src = rawState && typeof rawState === "object" ? rawState : {};
-  const persona = hasPersona(src.persona) ? src.persona : "genius";
+  const persona = PERSONAS[src.persona] ? src.persona : "genius";
   const facts = Array.isArray(src.facts)
     ? src.facts
         .filter(item => typeof item === "string" && item.trim().length > 0)
@@ -203,10 +163,7 @@ function buildSystemInstruction(profile, timeZone) {
 
 // ============================================================================
 // СЕКЦИЯ 4. ВРЕМЯ, ДАТА И БЫСТРЫЕ ЛОКАЛЬНЫЕ КОМАНДЫ (0 МС БЕЗ GEMINI)
-// Обрабатывает выход, время, дату, анекдоты, смену характеров и команды памяти.
-// ============================================================================
-// СЕКЦИЯ 4. ВРЕМЯ, ДАТА И БЫСТРЫЕ ЛОКАЛЬНЫЕ КОМАНДЫ (0 МС БЕЗ GEMINI)
-// Обрабатывает выход, время, дату, анекдоты, смену характеров и команды памяти.
+// Обрабатывает выход, время, дату, смену характеров и команды памяти + звуки.
 // ============================================================================
 function dateTimeContext(timeZone) {
   let tz = String(process.env.SKILL_TZ || timeZone || DEFAULT_TZ);
@@ -222,16 +179,7 @@ function dateTimeContext(timeZone) {
   };
 }
 
-function pickPersonaJoke(personaId, history = []) {
-  const safeId = hasPersona(personaId) ? personaId : "genius";
-  const jokes = hasOwnProp(PERSONA_JOKES, safeId) ? PERSONA_JOKES[safeId] : PERSONA_JOKES.genius;
-  const recentTexts = new Set(history.map(item => item.text));
-  const unseen = jokes.filter(j => !recentTexts.has(j));
-  const pool = unseen.length > 0 ? unseen : jokes;
-  return pool[Math.floor(Math.random() * pool.length)];
-}
-
-function fastAnswer(text, timeZone, profile, history = []) {
+function fastAnswer(text, timeZone, profile) {
   const cleanText = text.trim();
   const q = cleanText.toLowerCase().replace(/ё/g, "е").replace(/[.!?,]+$/, "").trim();
   const currentPersona = getPersona(profile.persona);
@@ -239,7 +187,7 @@ function fastAnswer(text, timeZone, profile, history = []) {
   if (/^(хватит|выход|выйти|пока|до свидания|закончить|стоп|отбой)$/.test(q)) {
     return {
       text: currentPersona.bye,
-      tts: `${formatPersonaTts(currentPersona.id, currentPersona.bye, false)} ${SSML_SOUNDS.bye}`,
+      tts: `${formatPersonaTts(profile.persona, currentPersona.bye, false)} ${SSML_SOUNDS.bye}`,
       endSession: true,
       profile
     };
@@ -247,39 +195,26 @@ function fastAnswer(text, timeZone, profile, history = []) {
 
   if (/^(который час|сколько (сейчас )?времени)$/.test(q)) {
     const msg = `Сейчас ${dateTimeContext(timeZone).time}.`;
-    return { text: msg, tts: formatPersonaTts(currentPersona.id, msg, false), endSession: false, profile };
+    return { text: msg, tts: formatPersonaTts(profile.persona, msg, false), endSession: false, profile };
   }
   if (/^(какая (сегодня )?дата|какое (сегодня )?число|какой (сегодня )?день( недели)?)( сегодня)?$/.test(q)) {
     const msg = `Сегодня ${dateTimeContext(timeZone).date}.`;
-    return { text: msg, tts: formatPersonaTts(currentPersona.id, msg, false), endSession: false, profile };
-  }
-
-  if (/^(?:джон[\s,]+)?(?:(?:расскажи|раскажи|трави|давай|еще|еще один|новый)\s+)?(?:анекдот|анегдот|шутк[уа]|прикол)$/.test(q) || /^(?:джон[\s,]+)?(?:пошути|рассмеши(?: меня)?)$/.test(q)) {
-    const joke = pickPersonaJoke(currentPersona.id, history);
-    const voicedJoke = formatPersonaTts(currentPersona.id, joke, false);
-    const pause300 = `sil <${String.fromCharCode(91)}300${String.fromCharCode(93)}>`;
-    const pause400 = `sil <${String.fromCharCode(91)}400${String.fromCharCode(93)}>`;
-    return {
-      text: joke,
-      tts: `${SSML_SOUNDS.jokeStart} ${pause300} ${voicedJoke} ${pause400} ${SSML_SOUNDS.jokeEnd}`,
-      endSession: false,
-      profile
-    };
+    return { text: msg, tts: formatPersonaTts(profile.persona, msg, false), endSession: false, profile };
   }
 
   if (/^(какой (сейчас )?характер|кто ты|твой режим|какой режим)$/.test(q)) {
     const msg = `Сейчас активен режим: ${currentPersona.name}. Доступны: гений, тренер, дед и детектив.`;
     return {
       text: msg,
-      tts: formatPersonaTts(currentPersona.id, msg, false),
+      tts: formatPersonaTts(profile.persona, msg, false),
       endSession: false,
       profile
     };
   }
 
   if (/^(смени|поменяй|переключи|следующий) (характер|режим|образ)$/.test(q) || /^режим:\s*/.test(q)) {
-    const nextIdx = (PERSONA_ORDER.indexOf(currentPersona.id) + 1) % PERSONA_ORDER.length;
-    const nextPersona = getPersona(PERSONA_ORDER[nextIdx]);
+    const nextIdx = (PERSONA_ORDER.indexOf(profile.persona) + 1) % PERSONA_ORDER.length;
+    const nextPersona = PERSONAS[PERSONA_ORDER[nextIdx]];
     return {
       text: nextPersona.switched,
       tts: formatPersonaTts(nextPersona.id, nextPersona.switched, true),
@@ -294,8 +229,8 @@ function fastAnswer(text, timeZone, profile, history = []) {
   else if (/(включи|ставь|стань|режим|характер).*(дед|старик|ворчун)/.test(q)) targetPersonaId = "grandpa";
   else if (/(включи|ставь|стань|режим|характер).*(детектив|нуар|сыщик)/.test(q)) targetPersonaId = "detective";
 
-  if (targetPersonaId && hasPersona(targetPersonaId)) {
-    const nextPersona = getPersona(targetPersonaId);
+  if (targetPersonaId) {
+    const nextPersona = PERSONAS[targetPersonaId];
     return {
       text: nextPersona.switched,
       tts: formatPersonaTts(nextPersona.id, nextPersona.switched, true),
@@ -308,7 +243,7 @@ function fastAnswer(text, timeZone, profile, history = []) {
     const msg = "Готово. Я полностью очистил долговременную память о тебе.";
     return {
       text: msg,
-      tts: `${SSML_SOUNDS.memoryClear} ${formatPersonaTts(currentPersona.id, msg, false)}`,
+      tts: `${SSML_SOUNDS.memoryClear} ${formatPersonaTts(profile.persona, msg, false)}`,
       endSession: false,
       profile: { ...profile, facts: [] }
     };
@@ -319,7 +254,7 @@ function fastAnswer(text, timeZone, profile, history = []) {
       const msg = "В моей долговременной памяти пока пусто. Скажи: «Запомни, что…», и я сохраню это.";
       return {
         text: msg,
-        tts: formatPersonaTts(currentPersona.id, msg, false),
+        tts: formatPersonaTts(profile.persona, msg, false),
         endSession: false,
         profile
       };
@@ -327,7 +262,7 @@ function fastAnswer(text, timeZone, profile, history = []) {
     const msg = `Вот что я о тебе помню: ${profile.facts.join(". ")}.`;
     return {
       text: msg,
-      tts: formatPersonaTts(currentPersona.id, msg, false),
+      tts: formatPersonaTts(profile.persona, msg, false),
       endSession: false,
       profile
     };
@@ -346,7 +281,7 @@ function fastAnswer(text, timeZone, profile, history = []) {
       const msg = `Записал в долговременную память: ${fact}.`;
       return {
         text: msg,
-        tts: `${SSML_SOUNDS.memorySave} ${formatPersonaTts(currentPersona.id, msg, false)}`,
+        tts: `${SSML_SOUNDS.memorySave} ${formatPersonaTts(profile.persona, msg, false)}`,
         endSession: false,
         profile: { ...profile, facts: updatedFacts }
       };
@@ -364,7 +299,7 @@ function fastAnswer(text, timeZone, profile, history = []) {
       const msg = `Приятно познакомиться, ${userName}. Я запомнил твоё имя навсегда.`;
       return {
         text: msg,
-        tts: `${SSML_SOUNDS.memorySave} ${formatPersonaTts(currentPersona.id, msg, false)}`,
+        tts: `${SSML_SOUNDS.memorySave} ${formatPersonaTts(profile.persona, msg, false)}`,
         endSession: false,
         profile: { ...profile, facts: updatedFacts }
       };
@@ -373,13 +308,14 @@ function fastAnswer(text, timeZone, profile, history = []) {
 
   return null;
 }
+
+
 // ============================================================================
 // СЕКЦИЯ 5. ФОРМИРОВАНИЕ ОТВЕТА ДЛЯ ЯНДЕКС АЛИСЫ, TTS И КНОПКИ-САДЖЕСТЫ
 // Собирает итоговый JSON, подрезает text и tts под 1024 символа, добавляет кнопки.
 // ============================================================================
 function buildSuggestButtons(profile) {
-  const safeId = hasPersona(profile.persona) ? profile.persona : "genius";
-  const nextIdx = (PERSONA_ORDER.indexOf(safeId) + 1) % PERSONA_ORDER.length;
+  const nextIdx = (PERSONA_ORDER.indexOf(profile.persona) + 1) % PERSONA_ORDER.length;
   const nextShortNames = {
     genius: "Гений",
     coach: "Тренер",
@@ -389,9 +325,9 @@ function buildSuggestButtons(profile) {
 
   return [
     { title: `Режим: ${nextShortNames[PERSONA_ORDER[nextIdx]]}`, hide: true },
-    { title: "Ещё анекдот", hide: true },
     { title: "Что ты помнишь?", hide: true },
-    { title: "Погода сегодня", hide: true }
+    { title: "Погода сегодня", hide: true },
+    { title: "Курс доллара", hide: true }
   ];
 }
 
@@ -489,7 +425,7 @@ async function searchWeb(query, timeoutMs) {
   if (!key || timeoutMs < 150) return "";
   try {
     const { response, data } = await fetchJson(
-      "https://serper.dev",
+      "https://google.serper.dev/search",
       {
         method: "POST",
         headers: {
@@ -545,7 +481,7 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone, prof
   const systemText = buildSystemInstruction(profile, timeZone);
 
   const { response, data } = await fetchJson(
-    `https://googleapis.com{model}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -623,6 +559,78 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  try {
-    const startedAt = Date.now();
+  const startedAt = Date.now();
+  const remainingMs = () => TOTAL_RESPONSE_BUDGET_MS - (Date.now() - startedAt);
 
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const text = String(body?.request?.command || body?.request?.original_utterance || "").trim().slice(0, MAX_ALICE_TEXT);
+  const oldHistory = safeHistory(body?.state?.session?.history);
+  const profile = readPersistentProfile(body);
+  const timeZone = body?.meta?.timezone;
+
+  if (text === "ping") {
+    return res.status(200).json(aliceResponse("pong", true, [], profile));
+  }
+
+  if (!text) {
+    const activePersona = getPersona(profile.persona);
+    return res.status(200).json(aliceResponse(
+      activePersona.greeting,
+      false,
+      oldHistory,
+      profile,
+      formatPersonaTts(profile.persona, activePersona.greeting, true)
+    ));
+  }
+
+  let quick = null;
+  try {
+    quick = fastAnswer(text, timeZone, profile);
+  } catch (error) {
+    console.warn("fastAnswer failed:", error?.message || "unknown");
+  }
+  if (quick) {
+    const history = quick.endSession ? [] : [
+      ...oldHistory,
+      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
+      { role: "model", text: quick.text.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
+    ].slice(-MAX_HISTORY_MESSAGES);
+    console.log("fast", Date.now() - startedAt, "ms; persona:", quick.profile.persona, "; facts:", quick.profile.facts.length);
+    return res.status(200).json(aliceResponse(quick.text, quick.endSession, history, quick.profile, quick.tts));
+  }
+
+  try {
+    let searchContext = "";
+    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 2400) {
+      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 1700)));
+    }
+
+    const geminiTime = Math.max(800, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 350));
+    const answer = await askGemini(
+      text,
+      oldHistory,
+      searchContext,
+      geminiTime,
+      timeZone,
+      profile
+    );
+
+    const history = [
+      ...oldHistory,
+      { role: "user", text: text.slice(0, MAX_HISTORY_MESSAGE_CHARS) },
+      { role: "model", text: answer.slice(0, MAX_HISTORY_MESSAGE_CHARS) }
+    ].slice(-MAX_HISTORY_MESSAGES);
+
+    console.log("ok", Date.now() - startedAt, "ms; persona:", profile.persona, "; facts:", profile.facts.length, "; search:", Boolean(searchContext));
+    return res.status(200).json(aliceResponse(answer, false, history, profile, formatPersonaTts(profile.persona, answer, false)));
+  } catch (error) {
+    const safeError = (error?.name === "AbortError" || error?.code === "ABORT_ERR")
+      ? new Error("TIME_BUDGET_EXHAUSTED")
+      : error;
+    const errMsg = errorForUser(safeError);
+    console.warn("Alice webhook returned a fallback response:", safeError?.message || "unknown error");
+    return res.status(200).json(aliceResponse(errMsg, false, oldHistory, profile, `${SSML_SOUNDS.error} ${errMsg}`));
+  }
+}
+
+export { aliceResponse, fitAliceText, fitAliceTts, formatPersonaTts, isSearchIntent, safeHistory, dateTimeContext, fastAnswer, errorForUser, safeUserProfile, getPersona };
