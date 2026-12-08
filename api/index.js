@@ -87,8 +87,7 @@ function formatPersonaTts(personaId, text, withSound = false) {
     return withSound && persona.sound ? `${persona.sound} ${text}` : text;
   }
 
-  // ИСПРАВЛЕНО: паузы приведены к валидному SSML-формату <break time="..."/>
-  // вместо невалидного `sil <[450]>`.
+  // Текст для деда: вставляем SSML-паузы, чтобы он говорил медленно.
   const words = String(text || "").trim().split(/\s+/);
   const spacedWords = [];
   for (let i = 0; i < words.length; i++) {
@@ -106,14 +105,11 @@ function formatPersonaTts(personaId, text, withSound = false) {
 
   const slowGrandpaText = spacedWords.join(" ");
 
-  // ИСПРАВЛЕНО: был битый «закрывающий» тег `<speaker effect="-">`,
-  // из-за которого блок никогда корректно не закрывался.
-  const voiceBlock = `<speaker effect="pitch_down">${slowGrandpaText}</speaker>`;
-
+  // ИСПРАВЛЕНО: корректное склеивание звука и текста без битого `<speaker effect="-">`.
   if (withSound && persona.sound) {
-    return `${persona.sound} <break time="350ms"/> ${voiceBlock}`;
+    return `${persona.sound} <break time="350ms"/> ${slowGrandpaText}`;
   }
-  return `<break time="250ms"/> ${voiceBlock}`;
+  return `<break time="250ms"/> ${slowGrandpaText}`;
 }
 
 const BASE_SYSTEM_RULES = [
@@ -157,7 +153,7 @@ function buildSystemInstruction(profile, timeZone) {
   const parts = [persona.prompt, BASE_SYSTEM_RULES];
 
   if (profile.facts.length > 0) {
-    parts.push(`Долговременная память о пользователе (обязательно используй эти факты при ответе, не говори что не знаешь пользователя): ${profile.facts.join("; ")}.`);
+    parts.push(`Долговременная память о пользователю (обязательно используй эти факты при ответе, не говори что не знаешь пользователя): ${profile.facts.join("; ")}.`);
   }
 
   parts.push(dateTimeContext(timeZone).text);
