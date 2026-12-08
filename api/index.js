@@ -87,7 +87,7 @@ function formatPersonaTts(personaId, text, withSound = false) {
     return withSound && persona.sound ? `${persona.sound} ${text}` : text;
   }
 
-  // Текст для деда: вставляем SSML-паузы, чтобы он говорил медленно.
+  // Замедляем речь деда: ставим паузы после знаков препинания и каждые 3 слова
   const words = String(text || "").trim().split(/\s+/);
   const spacedWords = [];
   for (let i = 0; i < words.length; i++) {
@@ -96,20 +96,20 @@ function formatPersonaTts(personaId, text, withSound = false) {
     const hasPunct = /[.,!?;:—-]$/.test(words[i]);
     if (!isLast) {
       if (hasPunct) {
-        spacedWords.push('<break time="450ms"/>');
+        spacedWords.push("sil <[450]>");
       } else if ((i + 1) % 5 === 0) {
-        spacedWords.push('<break time="220ms"/>');
+        spacedWords.push("sil <[220]>");
       }
     }
   }
 
   const slowGrandpaText = spacedWords.join(" ");
+  const voiceBlock = `<speaker effect="pitch_down"> ${slowGrandpaText} <speaker effect="-">`;
 
-  // ИСПРАВЛЕНО: корректное склеивание звука и текста без битого `<speaker effect="-">`.
   if (withSound && persona.sound) {
-    return `${persona.sound} <break time="350ms"/> ${slowGrandpaText}`;
+    return `${persona.sound} sil <[350]> ${voiceBlock}`;
   }
-  return `<break time="250ms"/> ${slowGrandpaText}`;
+  return `sil <[250]> ${voiceBlock}`;
 }
 
 const BASE_SYSTEM_RULES = [
@@ -153,7 +153,7 @@ function buildSystemInstruction(profile, timeZone) {
   const parts = [persona.prompt, BASE_SYSTEM_RULES];
 
   if (profile.facts.length > 0) {
-    parts.push(`Долговременная память о пользователю (обязательно используй эти факты при ответе, не говори что не знаешь пользователя): ${profile.facts.join("; ")}.`);
+    parts.push(`Долговременная память о пользователе (обязательно используй эти факты при ответе, не говори что не знаешь пользователя): ${profile.facts.join("; ")}.`);
   }
 
   parts.push(dateTimeContext(timeZone).text);
