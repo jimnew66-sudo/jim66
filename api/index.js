@@ -87,7 +87,8 @@ function formatPersonaTts(personaId, text, withSound = false) {
     return withSound && persona.sound ? `${persona.sound} ${text}` : text;
   }
 
-  // Замедляем речь деда: ставим паузы после знаков препинания и каждые 3 слова
+  // ИСПРАВЛЕНО: паузы приведены к валидному SSML-формату <break time="..."/>
+  // вместо невалидного `sil <[450]>`.
   const words = String(text || "").trim().split(/\s+/);
   const spacedWords = [];
   for (let i = 0; i < words.length; i++) {
@@ -96,20 +97,23 @@ function formatPersonaTts(personaId, text, withSound = false) {
     const hasPunct = /[.,!?;:—-]$/.test(words[i]);
     if (!isLast) {
       if (hasPunct) {
-        spacedWords.push("sil <[450]>");
+        spacedWords.push('<break time="450ms"/>');
       } else if ((i + 1) % 5 === 0) {
-        spacedWords.push("sil <[220]>");
+        spacedWords.push('<break time="220ms"/>');
       }
     }
   }
 
   const slowGrandpaText = spacedWords.join(" ");
-  const voiceBlock = `<speaker effect="pitch_down"> ${slowGrandpaText} <speaker effect="-">`;
+
+  // ИСПРАВЛЕНО: был битый «закрывающий» тег `<speaker effect="-">`,
+  // из-за которого блок никогда корректно не закрывался.
+  const voiceBlock = `<speaker effect="pitch_down">${slowGrandpaText}</speaker>`;
 
   if (withSound && persona.sound) {
-    return `${persona.sound} sil <[350]> ${voiceBlock}`;
+    return `${persona.sound} <break time="350ms"/> ${voiceBlock}`;
   }
-  return `sil <[250]> ${voiceBlock}`;
+  return `<break time="250ms"/> ${voiceBlock}`;
 }
 
 const BASE_SYSTEM_RULES = [
