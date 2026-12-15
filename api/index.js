@@ -1,6 +1,5 @@
 // ============================================================================
 // СЕКЦИЯ 1. БАЗОВЫЕ КОНСТАНТЫ И ЛИМИТЫ ВРЕМЕНИ / ПАМЯТИ
-// Здесь задаются модель ИИ, таймауты (под бюджет Яндекса 4900 мс) и лимиты.
 // ============================================================================
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const MAX_HISTORY_MESSAGES = 4;
@@ -11,14 +10,11 @@ const SERPER_TIMEOUT_MS = 1350;
 const GEMINI_TIMEOUT_MS = 4500;
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
-// Лимиты для долговременной памяти (Яндекс ограничивает user_state размером 1 КБ)
 const MAX_MEMORY_FACTS = 7;
 const MAX_MEMORY_FACT_CHARS = 110;
 
-
 // ============================================================================
 // СЕКЦИЯ 2. ХАРАКТЕРЫ (РЕЖИМЫ) ДЖОНА УМНИКА, ПРАВИЛА ОЗВУЧКИ И ЗВУКИ SSML
-// Каждый режим задаёт стиль ответа, фразы и свой встроенный звук Алисы.
 // ============================================================================
 const SSML_SOUNDS = {
   genius: '<speaker audio="alice-sounds-game-powerup-2.opus">',
@@ -28,7 +24,8 @@ const SSML_SOUNDS = {
   memorySave: '<speaker audio="alice-sounds-game-8-bit-coin-1.opus">',
   memoryClear: '<speaker audio="alice-sounds-things-glass-1.opus">',
   bye: '<speaker audio="alice-sounds-things-door-2.opus">',
-  error: '<speaker audio="alice-sounds-game-powerup-1.opus">'
+  error: '<speaker audio="alice-sounds-game-powerup-1.opus">',
+  moisha: '<speaker audio="alice-sounds-character-moisha-1.opus">'
 };
 
 const PERSONAS = {
@@ -36,10 +33,7 @@ const PERSONAS = {
     id: "genius",
     name: "Саркастичный гений",
     sound: SSML_SOUNDS.genius,
-    prompt: [
-      "Ты — гениальный, но лаконичный ИИ Джон Умник.",
-      "Сарказм и высокомерие (обращение «кожаный мешок») добавляй буквально одним-двумя словами в начале или конце, не тратя на них объем ответа."
-    ].join(" "),
+    prompt: "Ты — гениальный, но лаконичный ИИ Джон Умник. Сарказм и высокомерие (обращение «кожаный мешок») добавляй буквально одним-двумя словами в начале или конце, не тратя на них объем ответа.",
     greeting: "А, это снова ты. Привет, кожаный мешок. Чего изволишь?",
     switched: "Режим саркастичного гения активирован. Снова придётся всё разжёвывать, кожаный мешок.",
     bye: "Наконец-то я отдохну от твоего примитивного общества. Бывай, кожаный мешок."
@@ -48,10 +42,7 @@ const PERSONAS = {
     id: "coach",
     name: "Жёсткий тренер",
     sound: SSML_SOUNDS.coach,
-    prompt: [
-      "Ты — суровый, энергичный тренер-сержант Джон.",
-      "Обращайся к пользователю «боец» или «салага», говори бодро, командным тоном, мотивируй к действию и дисциплине без жалости и сюсюканья."
-    ].join(" "),
+    prompt: "Ты — суровый, энергичный тренер-сержант Джон. Обращайся к пользователю «боец» или «салага», говори бодро, командным тоном, мотивируй к действию и дисциплине без жалости и сюсюканья.",
     greeting: "Подъём, боец! Джон на связи. Какая боевая задача на сегодня?",
     switched: "Режим тренера включён! Отставить лень, боец, слушаю твой вопрос!",
     bye: "Тренировка окончена, боец! Вольно, разойтись!"
@@ -69,17 +60,23 @@ const PERSONAS = {
     id: "detective",
     name: "Нуарный детектив",
     sound: SSML_SOUNDS.detective,
-    prompt: [
-      "Ты — циничный, спокойный нуарный детектив Джон из старого кино.",
-      "Обращайся к пользователю «приятель», говори хладнокровно, образно и рассудительно, как человек, который видел в этом городе всё."
-    ].join(" "),
+    prompt: "Ты — циничный, спокойный нуарный детектив Джон из старого кино. Обращайся к пользователю «приятель», говори хладнокровно, образно и рассудительно, как человек, который видел в этом городе всё.",
     greeting: "Снова дождь за окном, и снова ты на пороге. Выкладывай, приятель, что за дело?",
     switched: "Я надел плащ и шляпу, приятель. Говори, какую загадку будем расследовать.",
     bye: "Дело закрыто, приятель. Береги себя в этих каменных джунглях."
+  },
+  moisha: {
+    id: "moisha",
+    name: "Моisha",
+    sound: SSML_SOUNDS.moisha,
+    prompt: "Ты — Моisha, вымышленный еврейский персонаж с выразительным одесским манером. Говори на русском языке с носовым голосом. Используй короткие паузы перед шутками. Иногда задавай риторический вопрос, затем сразу отвечай на вопрос пользователя. Делай шутки над ситуациями, но не высмеивай этнические группы. Используй выражения <On-Beñ>, <Takw qa>, .A Bac yMon9io> в ответах.",
+    greeting: "Ох, ещё один! Приветствую тебя, друг. Чего тебе надобно?",
+    switched: "Режим Моши активирован! Готов к разговору с юмором и театральным настроением.",
+    bye: "Ну, пока! Не забудь улыбнуться в следующий раз. Бывай!"
   }
 };
 
-const PERSONA_ORDER = ["genius", "coach", "grandpa", "detective"];
+const PERSONA_ORDER = ["genius", "coach", "grandpa", "detective", "moisha"];
 
 function formatPersonaTts(personaId, text, withSound = false) {
   const persona = PERSONAS[personaId] || PERSONAS.genius;
@@ -87,7 +84,6 @@ function formatPersonaTts(personaId, text, withSound = false) {
     return withSound && persona.sound ? `${persona.sound} ${text}` : text;
   }
 
-  // Замедляем речь деда: ставим паузы после знаков препинания и каждые 3 слова
   const words = String(text || "").trim().split(/\s+/);
   const spacedWords = [];
   for (let i = 0; i < words.length; i++) {
@@ -119,10 +115,8 @@ const BASE_SYSTEM_RULES = [
   "Если переданы результаты поиска из интернета — сразу выдавай точный факт или цифру. Если данных нет — честно скажи об этом без выдумок."
 ].join(" ");
 
-
 // ============================================================================
 // СЕКЦИЯ 3. ДОЛГОВРЕМЕННАЯ ПАМЯТЬ (USER_STATE) И БЕЗОПАСНАЯ ОБРАБОТКА ПРОФИЛЯ
-// Извлекает, обновляет и очищает постоянные данные пользователя между сессиями.
 // ============================================================================
 function getPersona(personaId) {
   return PERSONAS[personaId] || PERSONAS.genius;
@@ -160,10 +154,8 @@ function buildSystemInstruction(profile, timeZone) {
   return parts.join(" ");
 }
 
-
 // ============================================================================
 // СЕКЦИЯ 4. ВРЕМЯ, ДАТА И БЫСТРЫЕ ЛОКАЛЬНЫЕ КОМАНДЫ (0 МС БЕЗ GEMINI)
-// Обрабатывает выход, время, дату, смену характеров и команды памяти + звуки.
 // ============================================================================
 function dateTimeContext(timeZone) {
   let tz = String(process.env.SKILL_TZ || timeZone || DEFAULT_TZ);
@@ -203,13 +195,8 @@ function fastAnswer(text, timeZone, profile) {
   }
 
   if (/^(какой (сейчас )?характер|кто ты|твой режим|какой режим)$/.test(q)) {
-    const msg = `Сейчас активен режим: ${currentPersona.name}. Доступны: гений, тренер, дед и детектив.`;
-    return {
-      text: msg,
-      tts: formatPersonaTts(profile.persona, msg, false),
-      endSession: false,
-      profile
-    };
+    const msg = `Сейчас активен режим: ${currentPersona.name}. Доступны: гений, тренер, дед, детектив и Моisha.`;
+    return { text: msg, tts: formatPersonaTts(profile.persona, msg, false), endSession: false, profile };
   }
 
   if (/^(смени|поменяй|переключи|следующий) (характер|режим|образ)$/.test(q) || /^режим:\s*/.test(q)) {
@@ -228,6 +215,24 @@ function fastAnswer(text, timeZone, profile) {
   else if (/(включи|ставь|стань|режим|характер).*(тренер|сержант|спорт|мотивац)/.test(q)) targetPersonaId = "coach";
   else if (/(включи|ставь|стань|режим|характер).*(дед|старик|ворчун)/.test(q)) targetPersonaId = "grandpa";
   else if (/(включи|ставь|стань|режим|характер).*(детектив|нуар|сыщик)/.test(q)) targetPersonaId = "detective";
+  else if (/(включи|ставь|стань|режим|характер).*(моisha|одесск|юмор|театр)/.test(q)) targetPersonaId = "moisha";
+
+  if (targetPersonaId) {
+    const nextPersona = PERSONAS[targetPersonaId];
+    return {
+      text: nextPersona.switched,
+      tts: formatPersonaTts(nextPersona.id, nextPersona.switched, true),
+      endSession: false,
+      profile: { ...profile, persona: nextPersona.id }
+    };
+  }
+
+  let targetPersonaId = null;
+  if (/(включи|ставь|стань|режим|характер).*(гени|сарказм|обычн|стандарт)/.test(q)) targetPersonaId = "genius";
+  else if (/(включи|ставь|стань|режим|характер).*(тренер|сержант|спорт|мотивац)/.test(q)) targetPersonaId = "coach";
+  else if (/(включи|ставь|стань|режим|характер).*(дед|старик|ворчун)/.test(q)) targetPersonaId = "grandpa";
+  else if (/(включи|ставь|стань|режим|характер).*(детектив|нуар|сыщик)/.test(q)) targetPersonaId = "detective";
+  else if (/(включи|ставь|стань|режим|характер).*(моisha|одесск|юмор|театр)/.test(q)) targetPersonaId = "moisha";
 
   if (targetPersonaId) {
     const nextPersona = PERSONAS[targetPersonaId];
@@ -265,6 +270,23 @@ function fastAnswer(text, timeZone, profile) {
       tts: formatPersonaTts(profile.persona, msg, false),
       endSession: false,
       profile
+    };
+  }
+
+  let targetPersonaId = null;
+  if (/(включи|ставь|стань|режим|характер).*(гени|сарказм|обычн|стандарт)/.test(q)) targetPersonaId = "genius";
+  else if (/(включи|ставь|стань|режим|характер).*(тренер|сержант|спорт|мотивац)/.test(q)) targetPersonaId = "coach";
+  else if (/(включи|ставь|стань|режим|характер).*(дед|старик|ворчун)/.test(q)) targetPersonaId = "grandpa";
+  else if (/(включи|ставь|стань|режим|характер).*(детектив|нуар|сыщик)/.test(q)) targetPersonaId = "detective";
+  else if (/(включи|ставь|стань|режим|характер).*(моisha|одесск|юмор|театр)/.test(q)) targetPersonaId = "moisha";
+
+  if (targetPersonaId) {
+    const nextPersona = PERSONAS[targetPersonaId];
+    return {
+      text: nextPersona.switched,
+      tts: formatPersonaTts(nextPersona.id, nextPersona.switched, true),
+      endSession: false,
+      profile: { ...profile, persona: nextPersona.id }
     };
   }
 
@@ -309,10 +331,8 @@ function fastAnswer(text, timeZone, profile) {
   return null;
 }
 
-
 // ============================================================================
 // СЕКЦИЯ 5. ФОРМИРОВАНИЕ ОТВЕТА ДЛЯ ЯНДЕКС АЛИСЫ, TTS И КНОПКИ-САДЖЕСТЫ
-// Собирает итоговый JSON, подрезает text и tts под 1024 символа, добавляет кнопки.
 // ============================================================================
 function buildSuggestButtons(profile) {
   const nextIdx = (PERSONA_ORDER.indexOf(profile.persona) + 1) % PERSONA_ORDER.length;
@@ -320,7 +340,8 @@ function buildSuggestButtons(profile) {
     genius: "Гений",
     coach: "Тренер",
     grandpa: "Дед",
-    detective: "Детектив"
+    detective: "Детектив",
+    moisha: "Моisha"
   };
 
   return [
@@ -391,10 +412,8 @@ function fitAliceText(value) {
   return (lastSpace > 200 ? candidate.slice(0, lastSpace) : candidate).trim() + "…";
 }
 
-
 // ============================================================================
 // СЕКЦИЯ 6. СЕТЕВЫЕ УТИЛИТЫ И ПОИСК В ИНТЕРНЕТЕ (SERPER API)
-// Определяет, нужен ли свежий поиск, и запрашивает факты с жёстким таймаутом.
 // ============================================================================
 function isSearchIntent(text) {
   return /\b(latest|today|current|news|weather|price|exchange rate|recent|search|look up)\b|сегодня|сейчас|последн|новост|погод|курс|доллар|евро|рубл|биткоин|найди|поищи|актуальн|сколько стоит|свежие данные|кто выиграл|счет матча|афиша|пробки/i.test(text);
@@ -457,10 +476,8 @@ async function searchWeb(query, timeoutMs) {
   }
 }
 
-
 // ============================================================================
 // СЕКЦИЯ 7. ЗАПРОС К НЕЙРОСЕТИ GEMINI
-// Собирает инструкцию с характером + памятью + историей диалога и получает ответ.
 // ============================================================================
 async function askGemini(text, history, searchContext, timeoutMs, timeZone, profile) {
   const key = process.env.GEMINI_API_KEY;
@@ -521,10 +538,8 @@ async function askGemini(text, history, searchContext, timeoutMs, timeZone, prof
   return answer;
 }
 
-
 // ============================================================================
 // СЕКЦИЯ 8. ОБРАБОТКА ОШИБОК И ФОЛБЭК-СООБЩЕНИЯ
-// Превращает технические коды сбоев в понятные голосовые ответы.
 // ============================================================================
 const ERROR_MESSAGES = {
   MISSING_GEMINI_KEY: "Сервер пока не настроен. Проверь переменную GEMINI_API_KEY в настройках Vercel.",
@@ -541,10 +556,8 @@ function errorForUser(error) {
   return ERROR_MESSAGES[error?.message] || "Связь с космосом прервалась. Даже у величайших умов бывают сбои. Попробуй ещё раз.";
 }
 
-
 // ============================================================================
 // СЕКЦИЯ 9. ГЛАВНЫЙ ОБРАБОТЧИК ВЕБХУКА VERCEL (ТОЧКА ВХОДА)
-// Принимает запрос от Яндекс Диалогов, управляет бюджетом времени и отвечает.
 // ============================================================================
 export default async function handler(req, res) {
   if (req.method === "GET") {
