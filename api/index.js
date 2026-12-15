@@ -7,7 +7,7 @@ const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
 const TOTAL_RESPONSE_BUDGET_MS = 4900;
-const SERPER_TIMEOUT_MS = 1800;
+const SERPER_TIMEOUT_MS = 1400;
 const GEMINI_TIMEOUT_MS = 4500;
 const DEFAULT_TZ = "Asia/Yekaterinburg";
 
@@ -643,11 +643,11 @@ export default async function handler(req, res) {
 
   try {
     let searchContext = "";
-    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 1900) {
-      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 1300)));
+    if (isSearchIntent(text) && process.env.SERPER_API_KEY && remainingMs() > 2100) {
+      searchContext = await searchWeb(text, Math.min(SERPER_TIMEOUT_MS, Math.max(0, remainingMs() - 1650)));
     }
 
-    const geminiTime = Math.max(800, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 350));
+    const geminiTime = Math.max(900, Math.min(GEMINI_TIMEOUT_MS, remainingMs() - 250));
     const answer = await askGemini(
       text,
       oldHistory,
