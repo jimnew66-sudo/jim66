@@ -2,8 +2,8 @@
 // СЕКЦИЯ 1. БАЗОВЫЕ КОНСТАНТЫ, РЕЗЕРВНЫЕ МОДЕЛИ И ЛИМИТЫ ВРЕМЕНИ / ПАМЯТИ
 // Задаются основная и резервные модели ИИ, кэш поиска и лимиты Яндекса.
 // ============================================================================
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"];
+const DEFAULT_MODEL = "gemini-3.1-flash-lite";
+const FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
 const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
@@ -570,7 +570,15 @@ function trimIncompleteSentence(text) {
   return s;
 }
 
-async function callSingleGeminiModel(model, key, systemText, contents, timeoutMs) {
+async function callSingleGeminiModel(model, key, systemText, contents, timeoutMs, disableThinking = true) {
+  const generationConfig = {
+    temperature: 0.45,
+    maxOutputTokens: 200
+  };
+  if (disableThinking) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
   const { response, data } = await fetchJson(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -582,10 +590,7 @@ async function callSingleGeminiModel(model, key, systemText, contents, timeoutMs
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemText }] },
         contents,
-        generationConfig: {
-          temperature: 0.45,
-          maxOutputTokens: 200
-        }
+        generationConfig
       })
     },
     timeoutMs
@@ -593,7 +598,11 @@ async function callSingleGeminiModel(model, key, systemText, contents, timeoutMs
 
   if (!response.ok) {
     const status = Number(response.status);
-    console.error(`Gemini [${model}] failed with HTTP`, status, data?.error?.status || "", data?.error?.message || "");
+    const errMsg = String(data?.error?.message || "");
+    if (status === 400 && disableThinking && /thinking/i.test(errMsg)) {
+      return callSingleGeminiModel(model, key, systemText, contents, timeoutMs, false);
+    }
+    console.error(`Gemini [${model}] failed with HTTP`, status, data?.error?.status || "", errMsg);
     if (status === 401 || status === 403) throw new Error("GEMINI_KEY_REJECTED");
     if (status === 429) throw new Error("GEMINI_QUOTA");
     if (status === 503 || status === 500 || status === 502 || status === 504) {
@@ -621,7 +630,8 @@ async function askGemini(text, history, searchContext, remainingMsFn, timeZone, 
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("MISSING_GEMINI_KEY");
 
-  const primaryModel = String(process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  const envModel = String(process.env.GEMINI_MODEL || "").trim();
+  const primaryModel = (envModel && !/^gemini-2\./i.test(envModel)) ? envModel : DEFAULT_MODEL;
   if (!/^[A-Za-z0-9._-]+$/.test(primaryModel)) throw new Error("INVALID_MODEL_NAME");
 
   const modelsToTry = [primaryModel, ...FALLBACK_MODELS.filter(m => m !== primaryModel)];
@@ -641,15 +651,17 @@ async function askGemini(text, history, searchContext, remainingMsFn, timeZone, 
 
   for (let i = 0; i < modelsToTry.length; i++) {
     const model = modelsToTry[i];
-    const left = remainingMsFn() - 250;
-    if (left < 400) {
+    const left = remainingMsFn() - 200;
+    if (left < 600) {
       throw new Error("TIME_BUDGET_EXHAUSTED");
     }
 
-    const isLastModel = i === modelsToTry.length - 1;
-    const perAttemptTimeout = isLastModel
-      ? Math.min(GEMINI_TIMEOUT_MS, left)
-      : Math.min(2000, Math.floor(left * 0.6));
+    let perAttemptTimeout;
+    if (i === 0) {
+      perAttemptTimeout = Math.min(2500, Math.max(1500, left - 1800));
+    } else {
+      perAttemptTimeout = Math.min(GEMINI_TIMEOUT_MS, left);
+    }
 
     try {
       const answer = await callSingleGeminiModel(model, key, systemText, contents, perAttemptTimeout);
