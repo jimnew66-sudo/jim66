@@ -3,7 +3,7 @@
 // Задаются основная и резервные модели ИИ, кэш поиска и лимиты Яндекса.
 // ============================================================================
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const FALLBACK_MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash"];
+const FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"];
 const MAX_HISTORY_MESSAGES = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 1200;
 const MAX_ALICE_TEXT = 1024;
@@ -437,7 +437,6 @@ function cleanSearchQuery(rawText, timeZone) {
 
   if (!q) q = String(rawText || "").trim();
 
-  // Если спрашивают погоду без указания города — подставляем город по часовому поясу
   if (/погод|температур|градус/i.test(q)) {
     const withoutCommonWords = q.replace(/\b(?:погода|погоду|температура|градусов|сегодня|завтра|послезавтра|утром|днем|вечером|ночью|на|в|во|ли|будет)\b/gi, "").trim();
     if (withoutCommonWords.length < 3) {
@@ -445,7 +444,6 @@ function cleanSearchQuery(rawText, timeZone) {
     }
   }
 
-  // Переформулируем курсы валют, чтобы Google сразу отдавал конвертер валют
   if (/курс\s+доллар|доллар/i.test(q) && !/рубл/i.test(q)) {
     q = "1 доллар США в рублях сегодня";
   } else if (/курс\s+евро|евро/i.test(q) && !/рубл/i.test(q)) {
@@ -559,7 +557,7 @@ async function searchWeb(rawQuery, timeoutMs, timeZone) {
 
 
 // ============================================================================
-// СЕКЦИЯ 7. ЗАПРОС К НЕЙРОСЕТИ GEMINI С РЕЗЕРВНЫМИ МОДЕЛЯМИ (FALLBACK)
+// СЕКЦИЯ 7. ЗАПРОС К НЕЙРОСЕТИ GEMINI С АКТУАЛЬНЫМИ РЕЗЕРВНЫМИ МОДЕЛЯМИ
 // Если основная модель перегружена (503) или медлит, переключается на запасную.
 // ============================================================================
 function trimIncompleteSentence(text) {
@@ -628,7 +626,6 @@ async function askGemini(text, history, searchContext, remainingMsFn, timeZone, 
 
   const modelsToTry = [primaryModel, ...FALLBACK_MODELS.filter(m => m !== primaryModel)];
 
-  // При поиске в интернете не грузим старую историю диалога, чтобы ускорить ответ
   const activeHistory = searchContext ? [] : safeHistory(history);
   const contents = activeHistory.map(item => ({
     role: item.role,
@@ -649,11 +646,10 @@ async function askGemini(text, history, searchContext, remainingMsFn, timeZone, 
       throw new Error("TIME_BUDGET_EXHAUSTED");
     }
 
-    // Первой модели даём не больше 2200 мс, чтобы при её зависании осталось время на резервную
     const isLastModel = i === modelsToTry.length - 1;
     const perAttemptTimeout = isLastModel
       ? Math.min(GEMINI_TIMEOUT_MS, left)
-      : Math.min(2200, Math.floor(left * 0.65));
+      : Math.min(2000, Math.floor(left * 0.6));
 
     try {
       const answer = await callSingleGeminiModel(model, key, systemText, contents, perAttemptTimeout);
@@ -665,7 +661,6 @@ async function askGemini(text, history, searchContext, remainingMsFn, timeZone, 
         : err;
       lastError = normalized;
 
-      // Критические ошибки ключа или блокировки контента не лечатся сменой модели
       if (["GEMINI_KEY_REJECTED", "GEMINI_BLOCKED"].includes(normalized.message)) {
         throw normalized;
       }
